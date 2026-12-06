@@ -1,166 +1,148 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import * as api from '../api/client';
 import { useAuth } from '../auth';
-import { MapView } from '../components/shared';
-import { DEFAULT_CENTER } from '../places';
-import { CarIcon, StarIcon, CheckIcon } from '../icons';
+import { useHealth } from '../health';
+import { MapView, KindBadge, ScheduledBadge, PageLoader, Spinner } from '../components/shared';
+import ActiveJob from './ActiveJob';
+import RequestCard from './RequestCard';
+import HandoffInbox from './HandoffInbox';
+import { VehiclePickSheet } from './JobSheets';
+import useDriverPresence from './useDriverPresence';
+import useDriverFeed from './useDriverFeed';
+import { tierServes } from './util';
+import { formatMoney } from '../format';
+import { CarIcon, CheckIcon, LocateIcon, AlertIcon } from '../icons';
 
-const ACTIVE = ['accepted', 'arriving', 'in_progress'];
-const NEXT = { accepted: 'arriving', arriving: 'in_progress', in_progress: 'completed' };
-const NEXT_LABEL = { accepted: "I've arrived", arriving: 'Start trip', in_progress: 'Complete trip' };
-
-export default function DriverDashboard({ toast }) {
+// Drive tab: online switch, the current job (or upcoming ones), relay hand-off offers and open requests.
+export default function DriverDashboard({ toast, goTab }) {
   const { user, patchUser } = useAuth();
-  const [online, setOnline] = useState(user.is_online);
-  const [available, setAvailable] = useState([]);
-  const [current, setCurrent] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const timer = useRef(null);
+  const { demo } = useHealth();
+  const { online, busy: toggling, toggle, pos, locate, geoMsg, wentOffline } = useDriverPresence({ user, patchUser, toast });
+  const feed = useDriverFeed(online);
+  const { reload } = feed;
+  const [vehicles, setVehicles] = useState(null);
+  const [override, setOverride] = useState(null); // { ride, at }: the newest answer from an action, until a later poll replaces it
+  const [focusId, setFocusId] = useState(null);   // an upcoming job the driver opened
+  const [done, setDone] = useState(null);         // the job that was just finished
+  const [accepting, setAccepting] = useState(0);
+  const [pick, setPick] = useState(null);
+  const [finishedIds, setFinishedIds] = useState([]); // finished or released jobs never come back on screen
+  const lastActive = useRef(null);
 
-  const center = DEFAULT_CENTER;
+  useEffect(() => { api.myVehicles().then(setVehicles).catch(() => setVehicles([])); }, [online]);
 
-  const load = useCallback(async () => {
-    try {
-      const mine = await api.drivingRides();
-      const live = mine.find((r) => ACTIVE.includes(r.status));
-      setCurrent(live || null);
-      if (!live && online) setAvailable(await api.availableRides());
-    } catch { /* ignore */ }
-  }, [online]);
+  // The job on screen: an action result newer than the last poll wins, otherwise the poll is authoritative. Finished jobs never come back.
+  const active = useMemo(() => {
+    const ok = (r) => r && !finishedIds.includes(r.id);
+    if (override && ok(override.ride) && ['accepted', 'arriving', 'in_progress'].includes(override.ride.status) && override.at >= feed.at) return override.ride;
+    return feed.live.find(ok) || (focusId ? feed.upcoming.find((r) => r.id === focusId && ok(r)) : null) || null;
+  }, [feed.live, feed.upcoming, feed.at, override, focusId, finishedIds]);
 
-  useEffect(() => { load(); }, [load]);
-
+  // A job that vanished from the feed without us finishing it: say what happened.
   useEffect(() => {
-    if (!online) return;
-    timer.current = setInterval(load, 5000);
-    return () => clearInterval(timer.current);
-  }, [online, load]);
+    const prev = lastActive.current;
+    lastActive.current = active;
+    if (!prev || active || finishedIds.includes(prev.id) || !feed.loaded) return;
+    api.getRide(prev.id).then((r) => {
+      if (r.status === 'cancelled') toast('That job was cancelled.', 'info');
+      else if (r.status === 'completed') toast('That job is complete.', 'success');
+      else if (r.custodian_id !== user.id) toast('Hand-off complete. The other driver has the item now.', 'success');
+    }).catch(() => {});
+  }, [active, feed.loaded, user.id, toast, finishedIds]);
 
-  // Heartbeat: while online and visible, refresh presence every 60 s so the server keeps this driver live.
-  useEffect(() => {
-    if (!online) return undefined;
-    const beat = () => { if (!document.hidden) api.setOnline(true, center.lat, center.lng).catch(() => {}); };
-    const t = setInterval(beat, 60000);
-    document.addEventListener('visibilitychange', beat);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', beat); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online]);
-
-  const toggle = async () => {
-    const next = !online;
-    setOnline(next);
-    try {
-      await api.setOnline(next, center.lat, center.lng);
-      patchUser({ is_online: next });
-      toast(next ? "You're online — accepting rides" : "You're offline", next ? 'success' : 'info');
-      if (next) load();
-    } catch (e) { toast(e.message, 'error'); setOnline(!next); }
+  const onChange = (ride) => { setOverride({ ride, at: Date.now() }); reload(); };
+  const onFinished = (ride) => {
+    setFinishedIds((a) => [...a, ride.id]);
+    setOverride(null); setFocusId(null); setDone(ride); reload();
+  };
+  const onReleased = () => {
+    if (active) setFinishedIds((a) => [...a, active.id]);
+    setOverride(null); setFocusId(null); reload();
   };
 
-  const accept = async (id) => {
-    setBusy(true);
+  const doAccept = async (job, vehicleId) => {
+    setAccepting(job.id); setPick(null);
     try {
-      const r = await api.acceptRide(id);
-      setCurrent(r);
-      setAvailable([]);
-      toast('Ride accepted — head to pickup', 'success');
-    } catch (e) { toast(e.message, 'error'); }
-    finally { setBusy(false); }
+      const r = await api.acceptRide(job.id, vehicleId);
+      setDone(null);
+      if (r.upcoming) { toast('Scheduled job accepted. Find it under Upcoming.', 'success'); setFocusId(null); }
+      else { setOverride({ ride: r, at: Date.now() }); toast('Job accepted. Head to the pickup.', 'success'); }
+    } catch (e) { toast(e.message, 'error'); } finally { setAccepting(0); reload(); }
+  };
+  const onAccept = (job) => {
+    const fits = (vehicles || []).filter((v) => tierServes(v.tier, job.tier));
+    if (fits.length > 1) setPick(job); else doAccept(job);
   };
 
-  const advance = async () => {
-    setBusy(true);
-    try {
-      const r = await api.setRideStatus(current.id, NEXT[current.status]);
-      if (r.status === 'completed') {
-        toast('Trip complete! Earnings added.', 'success');
-        setCurrent(null);
-        load();
-      } else {
-        setCurrent(r);
-      }
-    } catch (e) { toast(e.message, 'error'); }
-    finally { setBusy(false); }
-  };
+  if (!feed.loaded || vehicles === null) return <PageLoader label="Loading your jobs" />;
+  if (active) return <ActiveJob key={active.id} ride={active} user={user} onChange={onChange} onFinished={onFinished} onReleased={onReleased} onBack={focusId === active.id ? () => setFocusId(null) : undefined} toast={toast} />;
 
-  // ── Active trip view ──
-  if (current) {
-    return (
-      <div className="page">
-        <MapView center={center} pickupLabel="Rider" tall badge={`Trip #${current.id} · ${current.status.replace('_', ' ')}`} />
-        <div style={{ height: 16 }} />
-        <div className="card">
-          <div className="ride-head">
-            <div className="avatar" style={{ background: current.rider?.avatar_color || 'var(--accent)' }}>{current.rider?.name?.charAt(0) || 'R'}</div>
-            <div style={{ flex: 1 }}>
-              <div className="pay-name">{current.rider?.name || 'Rider'}</div>
-              <div className="pay-sub">{current.passengers} passenger{current.passengers > 1 ? 's' : ''} · {current.mode === 'hourly' ? `${current.duration_hours}h hire` : `${current.distance_miles} mi`}</div>
-            </div>
-            <span className="mono" style={{ fontWeight: 800 }}>${(current.final_fare || current.fare_estimate).toFixed(2)}</span>
-          </div>
-          <div className="ride-route">
-            <div className="route-pt"><small>Pickup</small>{current.pickup_address}</div>
-            {current.stops?.map((s, i) => <div key={i} className="route-pt"><small>Stop {i + 1}</small>{s.address}</div>)}
-            {current.mode === 'dropoff' && <div className="route-pt dest"><small>Destination</small>{current.dropoff_address || '—'}</div>}
-          </div>
-          {current.preferences?.length > 0 && (
-            <div className="meta-pills" style={{ marginTop: 10 }}>
-              {current.preferences.map((p) => <span key={p} className="pill">{p}</span>)}
-            </div>
-          )}
-          {current.notes && <div className="pill" style={{ marginTop: 8 }}>Note: {current.notes}</div>}
-        </div>
-        <button className="btn btn-primary" onClick={advance} disabled={busy}>
-          {busy ? <span className="spinner" /> : NEXT_LABEL[current.status]}
-        </button>
-      </div>
-    );
-  }
+  const noVehicle = vehicles.length === 0;
+  const total = feed.available.length;
 
-  // ── Online / available view ──
   return (
     <div className="page">
-      <div className={`online-bar ${online ? 'live' : ''}`} onClick={toggle} style={{ cursor: 'pointer' }}>
-        <div>
-          <div className="pay-name">{online ? "You're online" : "You're offline"}</div>
-          <div className="pay-sub">{online ? 'Waiting for ride requests…' : 'Go online to start earning'}</div>
+      {done && (
+        <div className="card center" role="status">
+          <CheckIcon style={{ width: 40, height: 40, color: 'var(--accent)' }} />
+          <h2 className="section-title mt8">{done.status === 'completed' ? 'Job complete' : 'Job closed'}</h2>
+          {done.status === 'completed' && <p className="muted">Fare {formatMoney(done.final_fare || done.fare_estimate)}. Earnings count once the rider has paid.</p>}
+          <button type="button" className="btn btn-ghost mt12" onClick={() => setDone(null)}>Back to requests</button>
         </div>
-        <div className={`switch ${online ? 'on' : ''}`}><div className="knob" /></div>
-      </div>
+      )}
 
-      <MapView center={center} pickupLabel="You" badge={online ? 'Live · accepting rides' : 'Offline'} />
-      <div style={{ height: 16 }} />
+      <button type="button" role="switch" aria-checked={online} className={`online-bar ${online ? 'live' : ''}`} onClick={toggle} disabled={toggling || (noVehicle && !online)}>
+        <span>
+          <span className="pay-name" style={{ display: 'block', fontSize: '1.05rem' }}>{online ? "You're online" : "You're offline"}</span>
+          <span className="pay-sub">{online ? 'Open requests appear below' : 'Go online to see requests'}</span>
+        </span>
+        {toggling ? <Spinner label="Working" /> : <span className="switch" aria-hidden="true" />}
+      </button>
+
+      {wentOffline && <div className="banner warn" role="status"><AlertIcon />You went offline. Tap the switch to go online again.</div>}
+      {noVehicle && (
+        <div className="banner info" role="status"><CarIcon /><span>Add a vehicle before you go online.<br />
+          <button type="button" className="btn btn-dark btn-sm mt8" onClick={() => goTab('account')}>Add a vehicle</button></span></div>
+      )}
+      {feed.lost && <div className="reconnect" role="status">Reconnecting...</div>}
+
+      <MapView pickup={{ lat: pos.lat, lng: pos.lng }} pickupLabel="You" badge={online ? 'Live - accepting jobs' : 'Offline'} />
+      <p className="muted small mt8 mb12">
+        {pos.source === 'device' ? 'Using your device location.' : 'Position: demo area (San Francisco).'}{' '}
+        <button type="button" className="btn-link" onClick={locate}><LocateIcon style={{ width: 15, height: 15, verticalAlign: 'text-bottom', marginRight: 4 }} />Use my location</button>
+        {geoMsg && <span className="error" role="alert"> {geoMsg}</span>}
+      </p>
+
+      {feed.upcoming.length > 0 && (
+        <section aria-label="Upcoming jobs" className="mb12">
+          <div className="card-title">Upcoming ({feed.upcoming.length})</div>
+          {feed.upcoming.map((r) => (
+            <article key={r.id} className="req-card">
+              <div className="req-head">
+                <span className="flex gap8 wrap"><KindBadge kind={r.kind} /><ScheduledBadge at={r.scheduled_at} /></span>
+                <span className="req-fare">{formatMoney(r.fare_estimate)}</span>
+              </div>
+              <p className="small">{r.pickup_address}</p>
+              <button type="button" className="btn btn-dark mt8" onClick={() => setFocusId(r.id)}>Open job</button>
+            </article>
+          ))}
+        </section>
+      )}
+
+      <HandoffInbox offers={feed.offers} toast={toast} onAccepted={(r) => { setOverride({ ride: r, at: Date.now() }); reload(); }} />
 
       {!online ? (
-        <div className="empty"><CarIcon /><p>Flip the switch above to receive ride requests.</p></div>
-      ) : available.length === 0 ? (
-        <div className="empty"><span className="spinner" style={{ borderColor: 'var(--border)', borderTopColor: 'var(--accent)' }} /><p style={{ marginTop: 14 }}>Looking for nearby ride requests…</p></div>
+        <div className="empty"><CarIcon /><p>Go online to see open ride, delivery and freight requests.</p></div>
+      ) : total === 0 ? (
+        <div className="empty"><CarIcon /><p>No open requests right now.{demo ? ' Simulated requests appear here in the demo.' : ' We will show new ones as they come in.'}</p></div>
       ) : (
-        <>
-          <div className="card-title">{available.length} request{available.length > 1 ? 's' : ''} available</div>
-          {available.map((r) => (
-            <div key={r.id} className="ride-card">
-              <div className="row-between" style={{ marginBottom: 8 }}>
-                <span className={`badge ${r.mode === 'hourly' ? 'in_progress' : 'requested'}`}>{r.mode === 'hourly' ? `${r.duration_hours}h hire` : 'Single trip'}</span>
-                <span className="mono" style={{ fontWeight: 800, fontSize: '1.1rem' }}>${r.fare_estimate.toFixed(2)}</span>
-              </div>
-              <div className="ride-route">
-                <div className="route-pt"><small>Pickup</small>{r.pickup_address}</div>
-                {r.stops?.map((s, i) => <div key={i} className="route-pt"><small>Stop {i + 1}</small>{s.address}</div>)}
-                {r.mode === 'dropoff' && <div className="route-pt dest"><small>Destination</small>{r.dropoff_address || '—'}</div>}
-              </div>
-              <div className="meta-pills" style={{ marginBottom: 12 }}>
-                <span className="pill" style={{ textTransform: 'capitalize' }}>{r.tier}</span>
-                <span className="pill">{r.passengers} pax</span>
-                {r.rider && <span className="pill flex gap8" style={{ alignItems: 'center' }}><StarIcon style={{ width: 11, height: 11, color: 'var(--gold)' }} />{r.rider.rating.toFixed(1)} · {r.rider.name}</span>}
-              </div>
-              <button className="btn btn-primary" onClick={() => accept(r.id)} disabled={busy}>
-                <CheckIcon style={{ width: 18, height: 18 }} /> Accept ride
-              </button>
-            </div>
-          ))}
-        </>
+        <section aria-label="Open requests">
+          <div className="card-title">{total} open request{total > 1 ? 's' : ''}</div>
+          {feed.available.map((r) => <RequestCard key={r.id} r={r} onAccept={onAccept} busy={accepting === r.id} />)}
+        </section>
       )}
+
+      <VehiclePickSheet job={pick} vehicles={vehicles} open={!!pick} onClose={() => setPick(null)} onPick={(id) => doAccept(pick, id)} />
     </div>
   );
 }

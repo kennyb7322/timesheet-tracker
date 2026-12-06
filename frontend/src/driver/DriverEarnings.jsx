@@ -1,106 +1,78 @@
 import { useState, useEffect } from 'react';
 import * as api from '../api/client';
-import { Sheet as Modal } from '../components/shared';
-import { CarIcon, PlusIcon } from '../icons';
+import { KindBadge, Badge, PageLoader } from '../components/shared';
+import { paymentLabel } from './util';
+import { formatMoney, formatDate } from '../format';
+import { InfoIcon } from '../icons';
 
-const TIERS = ['standard', 'xl', 'lux', 'cargo'];
+const KINDS = ['ride', 'delivery', 'freight'];
 
-export default function DriverEarnings({ toast }) {
+// Earnings tab: take-home from paid jobs, money still to come, fuel and net after fuel, jobs by kind and the completed jobs list.
+export default function DriverEarnings({ toast, goTab }) {
   const [stats, setStats] = useState(null);
-  const [trips, setTrips] = useState([]);
-  const [vehicles, setVehicles] = useState([]);
-  const [modal, setModal] = useState(false);
-  const [veh, setVeh] = useState({ make: '', model: '', year: 2022, color: '', plate: '', seats: 4, tier: 'standard' });
+  const [jobs, setJobs] = useState(null);
 
-  const load = () => {
-    api.earnings().then(setStats).catch(() => {});
-    api.drivingRides().then((r) => setTrips(r.filter((x) => x.status === 'completed'))).catch(() => {});
-    api.myVehicles().then(setVehicles).catch(() => {});
-  };
-  useEffect(load, []);
+  useEffect(() => {
+    let alive = true;
+    api.earnings().then((s) => alive && setStats(s)).catch((e) => toast(e.message, 'error'));
+    api.drivingRides({ scope: 'past' }).then((r) => alive && setJobs(r.filter((x) => x.status === 'completed'))).catch(() => alive && setJobs([]));
+    return () => { alive = false; };
+  }, [toast]);
 
-  const addVehicle = async () => {
-    if (!veh.make || !veh.model) { toast('Add make and model', 'error'); return; }
-    try {
-      await api.addVehicle({ ...veh, year: parseInt(veh.year) || 2022, seats: parseInt(veh.seats) || 4 });
-      setModal(false);
-      setVeh({ make: '', model: '', year: 2022, color: '', plate: '', seats: 4, tier: 'standard' });
-      toast('Vehicle added', 'success');
-      load();
-    } catch (e) { toast(e.message, 'error'); }
-  };
-
-  const removeVehicle = async (id) => {
-    try { await api.deleteVehicle(id); toast('Vehicle removed', 'info'); load(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
+  if (!stats || !jobs) return <PageLoader label="Loading earnings" />;
+  const byKind = stats.jobs_by_kind || {};
 
   return (
     <div className="page">
       <h1 className="section-title">Earnings</h1>
-      <p className="section-sub">Your take-home from completed trips and time-hires.</p>
+      <p className="section-sub">Take-home counts jobs the rider has paid for, after the 15% service fee, plus tips.</p>
 
       <div className="stat-grid">
-        <div className="stat"><div className="num">${stats?.take_home?.toFixed(0) ?? '0'}</div><div className="lbl">Take-home</div></div>
-        <div className="stat"><div className="num">{stats?.completed_trips ?? 0}</div><div className="lbl">Trips</div></div>
-        <div className="stat"><div className="num">${stats?.gross?.toFixed(0) ?? '0'}</div><div className="lbl">Gross</div></div>
+        <div className="stat"><div className="num">{formatMoney(stats.take_home)}</div><div className="lbl">Take-home</div></div>
+        <div className="stat"><div className="num">{stats.paid_trips}</div><div className="lbl">Paid jobs</div></div>
+        <div className="stat"><div className="num">{formatMoney(stats.gross)}</div><div className="lbl">Gross</div></div>
+        <div className="stat"><div className="num">{formatMoney(stats.tips)}</div><div className="lbl">Tips</div></div>
       </div>
 
       <div className="card">
-        <div className="row-between" style={{ marginBottom: 12 }}>
-          <div className="card-title" style={{ margin: 0 }}>Your vehicles</div>
-          <button className="btn-sm btn-ghost" onClick={() => setModal(true)}><PlusIcon style={{ width: 14, height: 14, marginRight: 4 }} />Add</button>
-        </div>
-        {vehicles.length === 0 ? <p className="muted" style={{ fontSize: '0.88rem' }}>No vehicles yet. Add one to start driving.</p>
-          : vehicles.map((v) => (
-            <div key={v.id} className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-              <div className="flex gap8" style={{ alignItems: 'center' }}>
-                <div className="tier-ico" style={{ width: 38, height: 38 }}><CarIcon /></div>
-                <div>
-                  <div className="pay-name">{v.color} {v.make} {v.model}</div>
-                  <div className="pay-sub mono">{v.plate} · {v.seats} seats · {v.tier}</div>
-                </div>
-              </div>
-              <button className="btn-sm btn-danger" onClick={() => removeVehicle(v.id)}>Remove</button>
-            </div>
-          ))}
+        <div className="card-title">Still to come</div>
+        <div className="job-row"><span>Awaiting payment</span><b className="money">{formatMoney(stats.unpaid_gross)}</b></div>
+        <div className="job-row"><span>Tips recorded outside the app</span><b className="money">{formatMoney(stats.unsettled_tips)}</b></div>
+        <p className="muted small mt8"><InfoIcon style={{ width: 14, height: 14, verticalAlign: 'text-bottom' }} /> Settle recorded tips directly with the rider.</p>
       </div>
 
       <div className="card">
-        <div className="card-title">Recent completed trips</div>
-        {trips.length === 0 ? <p className="muted" style={{ fontSize: '0.88rem' }}>No completed trips yet.</p>
-          : trips.map((r) => (
-            <div key={r.id} className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-              <div>
-                <div className="pay-name" style={{ fontSize: '0.9rem' }}>{r.pickup_address} → {r.mode === 'hourly' ? `${r.duration_hours}h hire` : (r.dropoff_address || 'trip')}</div>
-                <div className="pay-sub">{r.rider?.name || 'Rider'} · {r.tier}</div>
-              </div>
-              <span className="mono" style={{ fontWeight: 800 }}>${(r.final_fare || r.fare_estimate).toFixed(2)}</span>
-            </div>
-          ))}
+        <div className="card-title">Fuel</div>
+        <div className="job-row"><span>Service fee (15%)</span><b className="money">{formatMoney(stats.service_fee)}</b></div>
+        <div className="job-row"><span>Fuel spend</span><b className="money">{formatMoney(stats.fuel_spend)}</b></div>
+        <div className="job-row"><span><b>Net after fuel</b></span><b className="money" style={{ color: 'var(--accent)' }}>{formatMoney(stats.net_after_fuel)}</b></div>
+        <button type="button" className="btn btn-ghost btn-sm mt8" onClick={() => goTab?.('fuel')}>Open the fuel log</button>
       </div>
 
-      <Modal open={modal} title="Add a vehicle" onClose={() => setModal(false)}>
-        <div className="flex gap8">
-          <div className="field" style={{ flex: 1 }}><label>Make</label><input className="input" value={veh.make} onChange={(e) => setVeh({ ...veh, make: e.target.value })} placeholder="Toyota" /></div>
-          <div className="field" style={{ flex: 1 }}><label>Model</label><input className="input" value={veh.model} onChange={(e) => setVeh({ ...veh, model: e.target.value })} placeholder="Camry" /></div>
+      <div className="card">
+        <div className="card-title">Jobs by kind ({stats.completed_trips} completed)</div>
+        <div className="job-row" role="list" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, borderBottom: 0 }}>
+          {KINDS.map((k) => <span key={k} role="listitem" className="flex gap8 items-center"><KindBadge kind={k} /><b data-testid={`kind-${k}`}>{byKind[k] || 0}</b></span>)}
         </div>
-        <div className="flex gap8">
-          <div className="field" style={{ flex: 1 }}><label>Year</label><input className="input" type="number" value={veh.year} onChange={(e) => setVeh({ ...veh, year: e.target.value })} /></div>
-          <div className="field" style={{ flex: 1 }}><label>Color</label><input className="input" value={veh.color} onChange={(e) => setVeh({ ...veh, color: e.target.value })} placeholder="Silver" /></div>
-        </div>
-        <div className="flex gap8">
-          <div className="field" style={{ flex: 1 }}><label>Plate</label><input className="input" value={veh.plate} onChange={(e) => setVeh({ ...veh, plate: e.target.value })} placeholder="ABC-1234" /></div>
-          <div className="field" style={{ flex: 1 }}><label>Seats</label><input className="input" type="number" value={veh.seats} onChange={(e) => setVeh({ ...veh, seats: e.target.value })} /></div>
-        </div>
-        <div className="field">
-          <label>Service tier</label>
-          <select className="input" value={veh.tier} onChange={(e) => setVeh({ ...veh, tier: e.target.value })}>
-            {TIERS.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-        </div>
-        <button className="btn btn-primary" onClick={addVehicle}>Add vehicle</button>
-      </Modal>
+      </div>
+
+      <div className="card">
+        <div className="card-title">Completed jobs</div>
+        {jobs.length === 0 ? <p className="muted">No completed jobs yet.</p> : jobs.map((r) => {
+          const pay = paymentLabel(r);
+          return (
+            <div key={r.id} className="job-row">
+              <div className="grow">
+                <div className="flex gap8 wrap items-center mb8"><KindBadge kind={r.kind} /><span className="muted small">{formatDate(r.completed_at || r.created_at)}</span></div>
+                <div className="small">{r.pickup_address}{r.dropoff_address ? ` to ${r.dropoff_address}` : ''}</div>
+                <div className="mt8"><Badge tone={pay.tone}>{pay.text}</Badge></div>
+              </div>
+              <b className="money">{formatMoney(r.final_fare || r.fare_estimate)}</b>
+            </div>
+          );
+        })}
+        <p className="muted small mt8">Cash and self-reported payments are unverified: the app cannot see them.</p>
+      </div>
     </div>
   );
 }

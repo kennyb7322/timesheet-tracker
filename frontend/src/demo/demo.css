@@ -1,0 +1,25 @@
+/* Side-by-side demo page. The phone frames are iframes of the real app, so everything inside them uses the app styles. */
+body.demo-page { background: var(--backdrop); min-height: 100dvh; }
+#demo-root { display: block; padding: 20px 16px 32px; max-width: 1000px; margin: 0 auto; }
+.demo-head { text-align: center; margin-bottom: 18px; }
+.demo-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 800; font-size: 1.1rem; line-height: 1.1; text-align: left; min-height: 44px; }
+.demo-brand small { display: block; font-size: 0.7rem; color: var(--text-2); font-weight: 500; }
+.demo-head h1 { font-size: 1.7rem; letter-spacing: -0.02em; margin-top: 6px; }
+.demo-tag { color: var(--text-2); }
+.demo-stage { display: flex; gap: 28px; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
+.demo-phone { width: min(100%, 410px); }
+.demo-phone-title { text-align: center; font-size: 0.95rem; margin-bottom: 8px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.1em; }
+.demo-bezel { border: 10px solid #1b2430; border-radius: 42px; overflow: hidden; background: var(--bg); box-shadow: var(--shadow); height: min(780px, calc(100dvh - 120px)); min-height: 620px; }
+:root[data-theme='light'] .demo-bezel { border-color: #3a475a; }
+.demo-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
+.demo-caption { max-width: 760px; margin: 22px auto 0; color: var(--text-2); font-size: 0.92rem; }
+.demo-caption p { margin-bottom: 10px; }
+.demo-copy { color: var(--text); }
+.demo-copy b { color: var(--gold); }
+.demo-steps { padding-left: 22px; margin-bottom: 12px; }
+.demo-steps li { margin-bottom: 4px; }
+.demo-pair code { font-family: var(--mono); background: var(--bg-input); padding: 2px 8px; border-radius: 8px; border: 1px solid var(--border); color: var(--text); }
+.demo-pair a { display: inline-flex; align-items: center; min-height: 44px; }
+.demo-reset { min-height: 44px; padding: 0 6px; color: var(--accent); font-weight: 700; text-decoration: underline; }
+.demo-off { text-align: center; padding: 28px 12px; }
+@media (max-width: 880px) { .demo-bezel { height: min(780px, calc(100dvh - 140px)); } }

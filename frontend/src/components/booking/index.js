@@ -6,6 +6,5 @@ export { default as DistanceField } from './DistanceField';
 export { default as PreferenceChips } from './PreferenceChips';
 export { default as PayMethodPicker } from './PayMethodPicker';
 export { default as FindCar } from './FindCar';
-export { default as ServicePlaceholder } from './ServicePlaceholder';
 export { useQuote, useQuoteSet } from './useQuote';
 export * from './schedule';

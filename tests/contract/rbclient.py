@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-BASE_URL = os.environ.get("BASE_URL", "http://127.0.0.1:8101").rstrip("/")
+BASE_URL = os.environ.get("BASE_URL", "http://127.0.0.1:8102").rstrip("/")
 
 
 class Resp:

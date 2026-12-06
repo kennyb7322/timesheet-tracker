@@ -91,6 +91,7 @@ export default function RideTracking({ ride: initialRide, onBack, toast }) {
   if (ride.status === 'in_progress' && ride.started_at) {
     const total = hourly ? ride.duration_hours * 3600 : Math.max(ride.est_minutes * 60, 60);
     progress = Math.min(0.95, (now - new Date(ride.started_at).getTime()) / 1000 / total);
+    if ((ride.legs?.length || 0) > 1) progress = Math.max(progress, 0.55); // second driver has the item
   }
   const knownCoords = ride.distance_source === 'coordinates';
   const mapPickup = knownCoords ? { lat: ride.pickup_lat, lng: ride.pickup_lng } : undefined;
@@ -118,7 +119,7 @@ export default function RideTracking({ ride: initialRide, onBack, toast }) {
       </div>
 
       <MapView pickup={mapPickup} dropoff={mapDrop} stops={mapStops} driver={driver && ['accepted', 'arriving', 'in_progress', 'completed'].includes(ride.status) ? driver : null}
-        status={ride.status} progress={progress} tall pickupLabel="Pickup" />
+        status={ride.status} progress={progress} relay={!!ride.relay} leg={ride.legs?.length || 1} tall pickupLabel="Pickup" dropoffLabel={ride.kind === 'ride' ? 'Drop-off' : 'Destination'} />
       <div className="mt16" />
 
       {ride.status === 'requested' && (
@@ -200,7 +201,7 @@ export default function RideTracking({ ride: initialRide, onBack, toast }) {
         {hourly && !ride.final_fare && <p className="muted small">Hires are billed for time used, never more than this.</p>}
       </div>
 
-      {ride.kind !== 'ride' && <DeliveryExtras ride={ride} onChange={setRide} toast={toast} />}
+      {ride.kind !== 'ride' && <DeliveryExtras ride={ride} onChange={setRide} onCancel={canCancel ? () => setSheet('cancel') : undefined} toast={toast} />}
 
       {ride.status === 'completed' && (
         <div className="card">

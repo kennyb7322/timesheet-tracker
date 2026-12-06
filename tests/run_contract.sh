@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Contract tests for the PHP backend core (BE part 1).
+# Contract tests for the PHP backend: core (part 1) and deliveries, custody, relay, tracking, fuel, freight (part 2).
 #   phase 0: the app must refuse unsafe data directories (SPEC 2.4)      (skip with RB_SKIP_DATADIR=1)
 #   phase 0b: PIN guard self-check (php CLI)
-#   phase 1: php -S on $PORT (default 8101) with an isolated RB_DATA_DIR / RB_CONFIG, then python3 -m unittest
+#   phase 1: php -S on $PORT (default 8102) with an isolated RB_DATA_DIR / RB_CONFIG, then python3 -m unittest over
+#            every tests/contract/test_*.py (test_core, test_delivery, test_fuel_freight)
 # The server is always killed on exit.
-#   tests/run_contract.sh                 run everything
-#   tests/run_contract.sh -k TestRides    pass extra args to unittest
-#   PORT=8102 tests/run_contract.sh       another port
+#   tests/run_contract.sh                          run everything
+#   tests/run_contract.sh -k TestRelay             pass extra args to unittest (a test name filter)
+#   tests/run_contract.sh test_delivery            run one module (any unittest arguments work)
+#   PORT=8103 tests/run_contract.sh                another port
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${PORT:-8101}"
+PORT="${PORT:-8102}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/rb-contract.XXXXXX")"
 SERVER_PID=""
 cleanup() {
@@ -71,7 +73,11 @@ PY
 done
 
 cd "$ROOT/tests/contract" || exit 2
-python3 -m unittest discover -s . -p 'test_*.py' -v "$@"
+if [ "$#" -gt 0 ] && [ "${1#-}" = "$1" ]; then
+  python3 -m unittest -v "$@"                                   # module / class / test names
+else
+  python3 -m unittest discover -s . -p 'test_*.py' -v "$@"      # everything (options such as -k pass through)
+fi
 STATUS=$?
 if [ -s "$RB_DATA_DIR/php-error.log" ]; then
   echo "---- php-error.log ($(wc -l < "$RB_DATA_DIR/php-error.log") lines, tail) ----"

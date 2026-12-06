@@ -60,6 +60,20 @@ function rb_demo_t0(array $r): int
     return max($d, (int)($r['scheduled_at'] ?? 0));
 }
 
+/**
+ * Can the simulation run this relay delivery's hand-off? It needs two different simulated drivers whose vehicles serve the tier
+ * (standard and xl have several; lux and cargo have one each). Otherwise the relay is skipped and the delivery runs as a
+ * single leg, which is legal: a relay that never handed off still pays the estimate (SPEC 5.4).
+ */
+function rb_demo_relay_possible(array $ride): bool
+{
+    $n = 0;
+    foreach (rb_demo_sim_defs() as $d) {
+        if (rb_vehicle_serves((string)$d[2], (string)$ride['tier'])) $n++;
+    }
+    return $n >= 2;
+}
+
 /** The next due step of a simulated-driver ride: ['name'=>..., 'at'=>int] or null. */
 function rb_demo_next_step(array $r): ?array
 {
@@ -73,7 +87,7 @@ function rb_demo_next_step(array $r): ?array
     if ($r['status'] === 'accepted') return ['name' => 'arriving', 'at' => $t0 + (int)round(15 / $s)];
     if ($r['status'] === 'arriving') return ['name' => 'start', 'at' => $t0 + (int)round(30 / $s)];
     if ($r['status'] === 'in_progress') {
-        if ($r['kind'] === 'delivery' && (int)$r['relay'] === 1) {
+        if ($r['kind'] === 'delivery' && (int)$r['relay'] === 1 && rb_demo_relay_possible($r)) {
             $legs = (int)rb_val('SELECT COUNT(*) FROM ride_legs WHERE ride_id=?', [$r['id']]);
             if ($legs < 2) {
                 if ((int)$r['handoff_open'] === 0) return ['name' => 'handoff_offer', 'at' => $t0 + (int)round(50 / $s)];

@@ -52,16 +52,22 @@ export function AuthProvider({ children }) {
         const t = api.findReturnToken();
         if (t) api.setToken(t);
       }
-      if (api.getToken()) {
-        try { setUser(await api.fetchMe()); }
-        catch (e) { if (e.status !== 401) throw e; }
-      } else if (i.as && demo) {
-        // demo.html frames: silently mint a throwaway account in the shared partition.
-        const pair = i.pair || api.getDemoPair();
-        const r = await api.demoLogin(i.as, pair || undefined);
+      // demo.html frames (?as=rider|driver): silently mint a throwaway account in the shared partition.
+      const silentDemo = async () => {
+        const r = await api.demoLogin(i.as, i.pair || api.getDemoPair() || undefined);
         api.setToken(r.token);
         api.setDemoPair(r.pair);
+        setNotice('');
         setUser(r.user);
+      };
+      if (api.getToken()) {
+        try { setUser(await api.fetchMe()); }
+        catch (e) {
+          if (e.status !== 401) throw e;
+          if (i.as && demo) await silentDemo(); // an expired demo token is replaced without a sign-in screen
+        }
+      } else if (i.as && demo) {
+        await silentDemo();
       }
     } catch (e) {
       setBootError(e.message);
