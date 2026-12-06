@@ -103,9 +103,9 @@ async function hOverflow(page) {
   ok(await page.getByRole('radiogroup').count() >= 0, 'page rendered');
   // service switcher
   await page.getByRole('button', { name: 'Deliver' }).first().click();
-  ok(await page.getByText('Delivery is coming up next').isVisible(), 'Deliver placeholder');
+  ok(await page.getByLabel('Item', { exact: true }).isVisible(), 'Deliver form is shown');
   await page.getByRole('button', { name: 'Freight' }).first().click();
-  ok(await page.getByText('Freight is coming up next').isVisible(), 'Freight placeholder');
+  ok(await page.getByLabel('What is being moved? (optional)').isVisible(), 'Freight form is shown');
   await page.getByRole('button', { name: 'Ride', exact: true }).first().click();
   // pick places by coordinates
   await page.getByRole('button', { name: 'Pick pickup from places' }).click();

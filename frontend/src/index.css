@@ -108,7 +108,7 @@ h1, h2, h3 { line-height: 1.2; }
 /* ---- Frame: full viewport on phones, centred phone-width frame on desktop ---- */
 .frame {
   position: relative; display: flex; flex-direction: column;
-  width: 100%; height: 100dvh; overflow: hidden; background: var(--bg);
+  width: 100%; height: 100dvh; overflow: hidden; overflow: clip; background: var(--bg);
   transform: translateZ(0); /* contains fixed children (sheets, toasts, ribbon) inside the frame */
 }
 @media (min-width: 600px) {

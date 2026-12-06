@@ -67,7 +67,7 @@ async function shot(page, name) {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   await page.waitForTimeout(450);
   const hide = await page.addStyleTag({ content: '.toast-stack{visibility:hidden!important}' });
-  await page.screenshot({ path: path.join(SHOT_DIR, `${name}-${TAG}.png`) });
+  await page.screenshot({ path: path.join(SHOT_DIR, `${name}-${TAG}.jpg`), type: 'jpeg', quality: 74 });
   await hide.evaluate((n) => n.remove());
 }
 
@@ -107,6 +107,7 @@ async function a11y(page, label) {
   const un = await unlabelled(page);
   ok(un.length === 0, `${label}: every input has a label and a 16px font${un.length ? ` (${un.slice(0, 3).join('; ')})` : ''}`);
   ok((await hOverflow(page)) <= 0, `${label}: no horizontal scroll`);
+  ok((await page.evaluate(() => { const f = document.querySelector('.frame'); return f ? f.scrollTop : 0; })) === 0, `${label}: the app frame never scrolls by itself`);
 }
 
 

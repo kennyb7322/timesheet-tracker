@@ -25,7 +25,8 @@ const rideBody = (extra = {}) => ({
   ok(await N.page.getByRole('switch').isDisabled(), 'the online switch is disabled until a vehicle exists');
   await N.page.getByRole('button', { name: 'Add a vehicle' }).click();
   await N.page.getByText('Your vehicles').waitFor();
-  ok(await N.page.getByText(/No vehicles yet/).count() === 1, 'the button leads to the vehicles section of Account');
+  await N.page.getByText(/No vehicles yet/).waitFor();
+  ok(true, 'the button leads to the vehicles section of Account (no vehicles yet)');
   await N.ctx.close();
   await api('/auth/me', { method: 'DELETE', token: real.data.token, body: { password: 'correct horse 9' } });
 
