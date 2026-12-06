@@ -457,12 +457,14 @@ driver's, and is included in the amount `/pay` charges when the rating is submit
  "final":true,"issued_at":"2026-12-06T18:02:15Z","created_at":"2026-12-06T18:00:00Z","completed_at":"2026-12-06T18:02:15Z",
  "pickup_address":"500 Mission St, San Francisco, CA","dropoff_address":"2100 Webster St, Oakland, CA",
  "scheduled_time":"","driver_name":"Marcus Lee","leg_count":2,
- "lines":[{"key":"base","label":"Base fare","amount":2.5}],
+ "lines":[{"key":"base","label":"Base fare","amount":2.5},{"key":"distance","label":"Distance (6 mi)","amount":8.4},
+          {"key":"time","label":"Time (16 min)","amount":4.91},{"key":"relay","label":"Relay hand-off","amount":2.0},
+          {"key":"booking_fee","label":"Booking fee","amount":2.5}],
  "fare_total":20.31,"tip":2.0,"total":22.31,
  "payment_method":"venmo","payment_label":"Venmo","payment_status":"paid","paid_amount":22.31,"demo":true}
 ```
 `final` is false until completed (then `fare_total` is the estimate). `lines` is the Quote `lines` captured at creation, plus a
-`relay` line when extra legs were billed. `paid_amount` is the sum of paid Payments; `demo` is true when the payment was simulated.
+`relay_extra` line when more than 2 legs were billed. `paid_amount` is the sum of paid Payments; `demo` is true when the payment was simulated.
 
 ### 3.7 Payments
 
