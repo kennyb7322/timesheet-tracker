@@ -80,7 +80,7 @@ request to it prints nothing. On shared hosting where environment variables cann
 | `stripe_api_base` | string `https://api.stripe.com` | `RB_STRIPE_API_BASE` | `https://` any host, or `http://127.0.0.1:<port>`/`http://localhost:<port>` (tests only); anything else is rejected |
 | `public_url` | string `""` | `RB_PUBLIC_URL` | Canonical origin for Stripe return URLs; empty = derive from the request `Host` (validated against `^[A-Za-z0-9.-]+(:[0-9]+)?$`) |
 | `demo_autodispatch_seconds` | int, `20` | `RB_DEMO_AUTODISPATCH_SECONDS` | `0` disables auto-dispatch |
-| `demo_handoff_accept_seconds` | int, `30` | `RB_DEMO_HANDOFF_ACCEPT_SECONDS` | Delay before a simulated driver takes a hand-off offered by a human driver (6.4) |
+| `demo_handoff_accept_seconds` | int, `30` | `RB_DEMO_HANDOFF_ACCEPT_SECONDS` | Delay before a simulated driver takes a hand-off offered by a human driver (6.4); `0` disables it |
 | `demo_speed` | float, `1.0` | `RB_DEMO_SPEED` | Divides the demo timeline offsets (tests use 10) |
 | `rate_limit_scale` | float, `1.0` | `RB_RATE_LIMIT_SCALE` | Multiplies every limit in API 1.4; `0` disables limiting. Tests only |
 | `now_offset` | int seconds, `0` | `RB_NOW_OFFSET` | Added to `rb_now()`; lets tests make scheduled and expiry rules observable. Tests only |
@@ -651,6 +651,7 @@ and every mutating endpoint does too **before** its own transaction (2.6). `/rid
   others: `completed`). Event timestamps are the scheduled instants, so a late read replays missed steps in order inside one `rb_tx`. Final fare, leg completion, cash auto-paid and PIN purge follow the real code path (same helpers). The simulated driver is exempt from the 30 s minimum and the schedule gates
   (the timeline is the clock). A demo hourly ride therefore bills the one-hour minimum (5.4); T-DEMO expects that value.
 - **Fast-forward**: `POST /rides/{id}/demo/advance` also sets `demo_go = now` on an `accepted` or `arriving` ride (held by anyone): it lifts the schedule gates for that ride and, when a simulated driver holds it, starts the timeline now. The UI shows "Demo: send a simulated driver now" on a requested ride and "Demo: start this trip now" on a scheduled one.
+- **Relay on tiers with a single simulated driver** (lux, cargo): the simulation skips the hand-off and finishes the delivery as one leg (a relay that never handed off still pays the estimate, 5.4).
 - **Hand-off offered by a human driver** in a demo-mode ride: if no one accepts within `demo_handoff_accept_seconds` (30), the tick lets a simulated driver of the same or a serving tier accept (`handoff_accepted`, `verified:true`, note `(demo driver)`), so a lone tester can finish the relay from the driver side. A second human driver (another throwaway driver of the same pair, see 6.6) may accept first with the PIN.
 - A rider cancelling in `requested/accepted/arriving` stops the timeline (the tick runs first, so a due step cannot be lost or applied after cancel). A driver cancel re-queues the ride and recomputes `demo_dispatch_at`.
 - The tick acts only while `rides.demo_driver_id IS NOT NULL` and the current custodian is a simulated driver, plus the hand-off rule above.

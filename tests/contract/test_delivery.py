@@ -41,9 +41,22 @@ def wrong_pins(driver, path, real, n):
     return [driver.post(path, {"pin": bad}) for _ in range(n)]
 
 
+class NoSimHandoff(unittest.TestCase):
+    """Class-level setting for suites that open hand-off offers: no simulated driver takes an offer on its own (the demo default is 30 s)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._cm = server_config(demo_handoff_accept_seconds=0)
+        cls._cm.__enter__()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._cm.__exit__(None, None, None)
+
+
 # ======================================================================================================
 @NEEDS_CFG
-class TestPinsAndVisibility(unittest.TestCase):
+class TestPinsAndVisibility(NoSimHandoff):
     def test_pins_for_the_owner_only_and_distinct(self):
         rider = new_user()
         r = book_delivery(rider, relay=True)
@@ -166,7 +179,7 @@ class TestPickup(unittest.TestCase):
         locked = driver.post(path, {"pin": pin})
         self.assertEqual(locked.status, 429)
         self.assertTrue(0 < int(locked.headers["retry-after"]) <= 600)
-        # another driver's attempts are not blocked by this user's lock, and the ride is not locked for the rider's driver only by IP
+        # 10 minutes later the lock has ended and the counter starts again from zero
         with server_config(now_offset=601):
             w = driver.post(path, {"pin": other_pin(pin)})
             self.assertEqual((w.status, w.detail), (422, "Incorrect PIN. 4 attempts left."), "the counter is clean again after the lock")
@@ -197,7 +210,7 @@ class TestPickup(unittest.TestCase):
             self.assertEqual((capped.status, capped.detail), (423, "Too many wrong PIN attempts on this delivery. Ask the sender for a new PIN."))
             self.assertNotIn("retry-after", capped.headers)
             self.assertEqual(driver.post(path, {"pin": pin}).status, 423, "even the right PIN is refused once the cap is hit")
-            # a different driver is not affected by the ride-wide counter being at the cap? it is: the cap is per ride
+            # the sender rotates the PIN: that is the only way out of the lifetime lock
             rot = rider.post("/rides/%d/pins/rotate" % rid, {"which": "pickup"})
             self.assertEqual(rot.status, 200)
             new = rot.json["pins"]["pickup"]
@@ -221,7 +234,7 @@ class TestPickup(unittest.TestCase):
 
 # ======================================================================================================
 @NEEDS_CFG
-class TestRelay(unittest.TestCase):
+class TestRelay(NoSimHandoff):
     def test_full_delivery_with_relay_between_two_drivers(self):
         rider = new_user(phone="+14155550100")
         A, B = new_driver(), new_driver()
@@ -740,7 +753,7 @@ class TestDeliverAndProof(unittest.TestCase):
 
 # ======================================================================================================
 @NEEDS_CFG
-class TestExceptionAndRotate(unittest.TestCase):
+class TestExceptionAndRotate(NoSimHandoff):
     def test_exception_flags_the_ride_and_unlocks_the_riders_cancel(self):
         rider, driver, r = in_transit_delivery()
         rid = r["id"]
@@ -843,7 +856,7 @@ class TestExceptionAndRotate(unittest.TestCase):
 
 # ======================================================================================================
 @NEEDS_CFG
-class TestIdor(unittest.TestCase):
+class TestIdor(NoSimHandoff):
     """Every ride-scoped delivery endpoint: non-parties get 404 (never 403, never a hint), roles get 403, anonymous gets 401."""
 
     DRIVER_ACTIONS = (("pickup", {"pin": "1234"}), ("deliver", {"pin": "1234"}), ("exception", {"reason": "intrusion"}), ("handoff/offer", {"meet_address": MEET}),
@@ -907,7 +920,7 @@ class TestIdor(unittest.TestCase):
 
 # ======================================================================================================
 @NEEDS_CFG
-class TestCustody(unittest.TestCase):
+class TestCustody(NoSimHandoff):
     def test_timeline_for_every_kind(self):
         rider, driver = new_user(), new_driver()
         p = rider.post("/rides", ride_body()).json
@@ -954,7 +967,7 @@ class TestCustody(unittest.TestCase):
 
 # ======================================================================================================
 @NEEDS_CFG
-class TestTracking(unittest.TestCase):
+class TestTracking(NoSimHandoff):
     KEYS = {"kind", "milestone", "milestones", "status", "eta_text", "driver_first_name", "vehicle_summary", "pickup_area", "dropoff_area",
             "scheduled_for", "flagged", "leg", "legs_total", "updated_at"}
 
@@ -1003,6 +1016,19 @@ class TestTracking(unittest.TestCase):
         for secret in ("secret-item", "recipient", "4155550", "note-secret", "instr-secret", "trusted", "abc123", "mission", "webster",
                        r["pins"]["pickup"], r["pins"]["delivery"], tok, "demo-", "@", str(r["id"]) + '"'):
             self.assertNotIn(secret.lower(), blob, secret)
+
+    def test_area_rule_examples(self):
+        rider = new_user()
+        cases = [("500 Mission St, San Francisco, CA", "San Francisco, CA"), ("123 Market St, Apt 4, San Francisco, CA", "San Francisco, CA"),
+                 ("1600 Pine Street Suite 5", "Pine Street Suite"), ("Union Square Garage", "Union Square Garage"), ("12345", "Nearby")]
+        for addr, area in cases:
+            r = book_delivery(rider, pickup_address=addr, dropoff_address=addr)
+            t = self.track(r["share_token"]).json
+            self.assertEqual((t["pickup_area"], t["dropoff_area"], t["legs_total"]), (area, area, 1), addr)
+            rider.post("/rides/%d/cancel" % r["id"])
+            rider = new_user()           # stay clear of the rider cancel cooldown
+        h = rider.post("/rides", ride_body(mode="hourly", dropoff_address="", duration_hours=2)).json
+        self.assertEqual(self.track(h["share_token"]).json["dropoff_area"], "", "an hourly hire has no drop-off")
 
     def test_eta_texts_and_overdue(self):
         rider, driver = new_user(), new_driver()

@@ -601,7 +601,7 @@ custodian, not the rider, and without a live job: `409 "Finish your current job 
 visible to the caller (so the endpoint does not reveal rides or relay state to drivers who could not take the offer). On the
 right PIN custody transfers: previous leg `handed_off` (its `to` = meet address), new leg `seq 2` for the caller with
 `from` = meet address, `to` = drop-off and a vehicle snapshot, `driver_id`/`custodian_id` = caller, offer closed, event
-`handoff_accepted` (`verified:true`). Status stays `in_progress`. The fare is unchanged (the relay fee was charged at booking).
+`handoff_accepted` (`verified:true`). Status stays `in_progress`. The rider and drivers who already hold a leg of the ride get `403`. The fare is unchanged (the relay fee was charged at booking).
 More than 30 wrong tries in total on one offer withdraw it automatically (event `handoff_cancelled`); the custodian must
 offer again to get a new PIN.
 
@@ -617,14 +617,15 @@ Success: `status:"completed"`, `completed_at`, `final_fare`, last leg `completed
 was checked, note = `note`), `has_proof` true when a photo was stored, any open hand-off closed, PINs purged, cash method becomes `paid`.
 
 **POST /rides/{id}/exception** `{reason (3-200)}`: current custodian, `status` in accepted/arriving/in_progress (`409`
-otherwise). Sets `flag` to the reason, event `exception`; status unchanged. A ride with a logged exception may be cancelled by
+otherwise). Sets `flag` to the reason, event `exception`; status unchanged. At most 10 exceptions per ride (`409`). A ride with a logged exception may be cancelled by
 the rider and by the custodian (3.4); the public tracking page shows "Delivery issue reported" (3.8). A failed delivery is closed by
 cancelling (no charge), with the driver expected to return the item; there is no separate "returned" state in v1.
 
 **POST /rides/{id}/pins/rotate** `{which?: "pickup"|"delivery"|"both"}` (rider; `kind=delivery`; status
 requested/accepted/arriving/in_progress): issues new PINs (never equal to each other or to an open hand-off PIN), clears the
 wrong-try counters and locks of the rotated scope, writes event `pins_rotated`, returns `Ride (owner)` with the new PINs.
-`409` when rotating `pickup` after pickup was verified, or `delivery` for a `leave_with=door` ride. `400` bad `which`.
+`409` when rotating `pickup` after pickup was verified, or `delivery` for a `leave_with=door` ride. `400` bad `which`. `which` defaults to `both`,
+which silently skips a PIN that no longer applies (`409` when none is left); at most 20 rotations per ride (`409`).
 
 **GET /rides/{id}/custody** -> `200 {ride_id, kind, status, custodian_id, custodian_name, legs:[Leg], events:[CustodyEvent]}`.
 Allowed for the rider and any driver who has had a leg; `404` otherwise. Works for every kind (non-delivery kinds have
