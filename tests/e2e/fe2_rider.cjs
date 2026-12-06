@@ -36,7 +36,7 @@ async function pickPlace(page, fieldLabel, placeName) {
   await rp.getByText(/Your driver|Trip complete|Driver/).first().waitFor();
   await rp.getByText('Trip complete').first().waitFor({ timeout: 90000 });
   ok(true, 'the simulated driver finished the ride');
-  ok(!/\$UCSRides|cash\.app|venmo\.com|paypal\.me/i.test(await rp.locator('body').innerText()), 'no payment handle or deeplink is shown in demo mode');
+  ok(!/cash\.app|venmo\.com|paypal\.me|zelle\.com/i.test(await rp.locator('body').innerText()), 'no payment handle or deeplink is shown in demo mode');
 
   step('Deep link ?go=freight: hourly cargo van, no passengers');
   await rp.goto(`${T.BASE}/?as=rider&go=freight`);

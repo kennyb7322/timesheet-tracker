@@ -457,3 +457,11 @@ textarea.input { resize: vertical; min-height: 76px; }
 .online-bar[aria-checked='true'] .switch { background: var(--accent); border-color: var(--accent); }
 .online-bar[aria-checked='true'] .switch::after { left: 27px; background: var(--on-accent); }
 .online-bar:disabled { opacity: 0.6; }
+
+/* Very narrow frames (360px phones, the demo page on a phone): keep the header on one line. */
+@media (max-width: 360px) {
+  .app-header { padding-left: 12px; padding-right: 8px; gap: 4px; }
+  .header-brand { gap: 8px; }
+  .header-actions { gap: 4px; }
+}
+.photo-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

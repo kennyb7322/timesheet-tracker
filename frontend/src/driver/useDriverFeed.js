@@ -26,14 +26,13 @@ export default function useDriverFeed(online) {
   }, []);
 
   useEffect(() => {
-    load();
     const t = setInterval(() => { if (!document.hidden) load(); }, 5000);
     const onVis = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
   }, [load]);
 
-  // Switching online/offline refreshes the lists at once.
+  // First load, and a refresh at once whenever the driver goes online or offline.
   useEffect(() => { load(); }, [online, load]);
 
   return { ...feed, reload: load, setFeed };

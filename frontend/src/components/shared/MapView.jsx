@@ -162,15 +162,15 @@ export default function MapView({
             <text className="map-label" textAnchor="middle" y="-36">{dropoffLabel}</text>
           </g>
         )}
+        {cars.map((c) => (
+          <g key={c.id} transform={`translate(${c.x} ${c.y})`}><CarGlyph color={c.color || '#16E0A3'} selected={c.id === selectedDriverId} /></g>
+        ))}
         <g transform={`translate(${pts[0].x} ${pts[0].y})`}>
           <circle r="17" fill="var(--accent)" fillOpacity="0.16" cy="-1" />
           <path d={PIN} fill="var(--accent)" stroke="var(--bg)" strokeWidth="2.5" />
           <circle cy="-20" r="4.5" fill="var(--bg)" />
           <text className="map-label" textAnchor="middle" y="-36">{pickupLabel}</text>
         </g>
-        {cars.map((c) => (
-          <g key={c.id} transform={`translate(${c.x} ${c.y})`}><CarGlyph color={c.color || '#16E0A3'} selected={c.id === selectedDriverId} /></g>
-        ))}
         {carXY && (
           <g className="map-car" data-leg={leg} style={{ transform: `translate(${carXY.x}px, ${carXY.y}px)` }}><CarGlyph color={carColor} selected /></g>
         )}

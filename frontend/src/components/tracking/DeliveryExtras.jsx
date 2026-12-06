@@ -20,6 +20,7 @@ export default function DeliveryExtras({ ride, onChange, onCancel, toast }) {
   const events = ride.custody_events || [];
   const pickupDone = events.some((e) => e.type === 'pickup_verified');
   const door = ride.leave_with === 'door';
+  const canRotate = !(door && pickupDone); // nothing left to rotate once a door delivery has been picked up
 
   const copy = async (text) => { const ok = await copyText(text); toast(ok ? 'Copied' : 'Could not copy', ok ? 'info' : 'error'); };
   const copyLink = async () => { const ok = await copyText(link); toast(ok ? 'Tracking link copied' : 'Could not copy the link', ok ? 'info' : 'error'); };
@@ -49,11 +50,11 @@ export default function DeliveryExtras({ ride, onChange, onCancel, toast }) {
 
       {delivery && ride.pins && (
         <div className="mb12">
-          <PinCard title="Pickup PIN" pin={ride.pins.pickup} hint="Give this to the driver when they collect the item." onCopy={copy} />
+          <PinCard title="Pickup PIN" pin={ride.pins.pickup} hint={pickupDone ? 'Pickup was confirmed with this PIN.' : 'Give this to the driver when they collect the item.'} onCopy={copy} />
           {ride.pins.delivery
             ? <PinCard title="Delivery PIN" pin={ride.pins.delivery} hint="Give this to the recipient. They tell the driver at drop-off." onCopy={copy} />
             : <p className="banner info" role="status"><LockIcon />Leave-at-the-door delivery: there is no delivery PIN. The driver takes a proof photo instead.</p>}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRotating(true)}>New PINs</button>
+          {canRotate && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRotating(true)}>New PINs</button>}
         </div>
       )}
 

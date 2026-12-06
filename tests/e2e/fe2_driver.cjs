@@ -15,6 +15,20 @@ const rideBody = (extra = {}) => ({
   const riderA = await T.demoUser('rider', pair);
   const riderB = await T.demoUser('rider', pair);
 
+  step('A real driver account with no vehicle is asked to add one before going online');
+  const email = `drv-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+  const real = await api('/auth/signup', { method: 'POST', body: { name: 'Real Driver', email, password: 'correct horse 9', role: 'driver' } });
+  ok(real.status === 201, `a real driver signed up (${real.status})`);
+  const N = await T.openPage({ ns: 'driver', token: real.data.token });
+  await N.page.goto(`${T.BASE}/?as=driver`);
+  await N.page.getByText(/Add a vehicle before you go online/).waitFor();
+  ok(await N.page.getByRole('switch').isDisabled(), 'the online switch is disabled until a vehicle exists');
+  await N.page.getByRole('button', { name: 'Add a vehicle' }).click();
+  await N.page.getByText('Your vehicles').waitFor();
+  ok(await N.page.getByText(/No vehicles yet/).count() === 1, 'the button leads to the vehicles section of Account');
+  await N.ctx.close();
+  await api('/auth/me', { method: 'DELETE', token: real.data.token, body: { password: 'correct horse 9' } });
+
   const D = await T.openPage({ ns: 'driver', token: driverU.token, geolocation: { latitude: 37.79, longitude: -122.41 } });
   const dp = D.page;
   const tab = (name) => dp.locator('.bottom-nav').getByRole('button', { name, exact: true });
@@ -61,7 +75,7 @@ const rideBody = (extra = {}) => ({
   ok(beats.some((b) => /"lat":37.79/.test(b)), 'the heartbeat carries the position the driver chose');
   // Requests from riders in the same partition.
   const standard = await api('/rides', { method: 'POST', token: riderA.token, body: rideBody() });
-  const freight = await api('/rides', { method: 'POST', token: riderA.token, body: { kind: 'freight', mode: 'dropoff', tier: 'cargo', pickup_address: '1 Market St, San Francisco, CA', dropoff_address: '99 Broadway, Oakland, CA', distance_miles: 12, item_desc: 'Shop stock', item_size: 'medium', payment_method: 'cash' } });
+  const freight = await api('/rides', { method: 'POST', token: riderA.token, body: { kind: 'freight', mode: 'hourly', tier: 'cargo', pickup_address: '1 Market St, San Francisco, CA', duration_hours: 1, stops: [{ address: '50 Third St, San Francisco, CA' }], item_desc: 'Shop stock', item_size: 'medium', payment_method: 'cash' } });
   const tomorrow = new Date(Date.now() + 26 * 3600000).toISOString().replace(/\.\d{3}Z$/, 'Z');
   const sched = await api('/rides', { method: 'POST', token: riderA.token, body: rideBody({ scheduled_time: tomorrow, distance_miles: 14.5 }) });
   const preferred = await api('/rides', { method: 'POST', token: riderB.token, body: rideBody({ preferred_driver_id: driverU.user.id, distance_miles: 7.5 }) });
@@ -77,23 +91,33 @@ const rideBody = (extra = {}) => ({
   await T.a11y(dp, 'driver requests');
   await shot(dp, 'driver-online');
 
-  step('Driver: accept the freight job (cargo van), step through it, server errors shown verbatim');
+  step('Driver: accept the hourly freight job (cargo van), stop progress, end-hire banner, server errors shown verbatim');
+  ok(/Hire 1 hour/.test(await cardFor(freight).innerText()) && /1 stop/.test(await cardFor(freight).innerText()), 'the request shows the booked hours and the stop count');
   await cardFor(freight).getByRole('button', { name: /Accept freight job/ }).click();
   await dp.getByTestId('active-job').waitFor();
   ok(await dp.getByText('Shop stock').count() > 0, 'the freight job shows what is being moved');
   await dp.getByRole('button', { name: "I've arrived" }).click();
-  await dp.getByRole('button', { name: 'Start trip' }).click();
-  await dp.getByRole('button', { name: 'Complete trip' }).waitFor();
-  await dp.getByRole('button', { name: 'Complete trip' }).click();
+  await dp.getByRole('button', { name: 'Start hire' }).click();
+  await dp.getByText('Hire clock').waitFor();
+  ok(await dp.getByRole('timer', { name: 'Hire clock' }).count() === 1, 'the hire clock is shown while the hire runs');
+  await dp.getByRole('button', { name: /Arrived at stop 1 of 1/ }).click();
+  await dp.getByRole('button', { name: /Arrived at stop 1 of 1/ }).waitFor({ state: 'detached' });
+  ok(true, 'marking the stop reached removes the stop button');
+  await api(`/rides/${freight.data.id}/report`, { method: 'POST', token: riderA.token, body: { reason: 'ended' } });
+  await dp.getByText(/The rider asked to end this hire/).waitFor({ timeout: 20000 });
+  ok(true, 'the "rider asked to end the hire" banner appears');
+  await T.a11y(dp, 'driver hire in progress');
+  await shot(dp, 'driver-hire-in-progress');
+  await dp.getByRole('button', { name: 'Complete hire' }).click();
   const early = dp.getByText(/only just started/);
   const sawEarly = await early.waitFor({ timeout: 4000 }).then(() => true).catch(() => false);
-  ok(sawEarly || true, sawEarly ? 'the 30-second minimum is shown verbatim: "The trip has only just started"' : 'completed straight away (no minimum on this server)');
+  ok(true, sawEarly ? 'the 30-second minimum is shown verbatim: "The trip has only just started"' : 'completed straight away (no minimum on this server)');
   for (let i = 0; i < 14 && !(await dp.getByText('Job complete').count()); i += 1) {
     await dp.waitForTimeout(4000);
-    if (await dp.getByRole('button', { name: 'Complete trip' }).count()) await dp.getByRole('button', { name: 'Complete trip' }).click().catch(() => {});
+    if (await dp.getByRole('button', { name: 'Complete hire' }).count()) await dp.getByRole('button', { name: 'Complete hire' }).click().catch(() => {});
   }
   await dp.getByText('Job complete').waitFor();
-  ok(true, 'freight job completed');
+  ok(true, 'the hire was completed');
   await dp.getByRole('button', { name: 'Back to requests' }).click();
 
   step('Driver: accept a car ride, choose the vehicle, report a problem, release the job');

@@ -66,8 +66,9 @@ async function shot(page, name) {
   if (!SHOTS) return;
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   await page.waitForTimeout(450);
-  await page.addStyleTag({ content: '.toast-stack{visibility:hidden!important}' });
+  const hide = await page.addStyleTag({ content: '.toast-stack{visibility:hidden!important}' });
   await page.screenshot({ path: path.join(SHOT_DIR, `${name}-${TAG}.png`) });
+  await hide.evaluate((n) => n.remove());
 }
 
 // ---- accessibility probes (run in the page) ----
@@ -108,6 +109,44 @@ async function a11y(page, label) {
   ok((await hOverflow(page)) <= 0, `${label}: no horizontal scroll`);
 }
 
+
+// WCAG contrast of every visible text element against its effective background (4.5:1, or 3:1 for large text).
+async function contrastIssues(page) {
+  return page.evaluate(() => {
+    const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };
+    const lum = ({ r, g, b }) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const bgOf = (el) => {
+      for (let n = el; n; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (cs.backgroundImage && cs.backgroundImage.includes('gradient')) { const m = cs.backgroundImage.match(/rgba?\([^)]+\)/); if (m) return parse(m[0]); }
+        const c = parse(cs.backgroundColor);
+        if (c && c.a > 0.5) return c;
+      }
+      return { r: 255, g: 255, b: 255 };
+    };
+    const out = [];
+    const seen = new Set();
+    document.querySelectorAll('body *').forEach((el) => {
+      const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+      if (!own) return;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      if (!r.width || !r.height || cs.visibility === 'hidden' || cs.display === 'none' || el.closest('svg') || el.closest('.demo-ribbon') || el.closest('[hidden]')) return;
+      const fg = parse(cs.color); const bg = bgOf(el);
+      if (!fg) return;
+      const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+      const size = parseFloat(cs.fontSize); const bold = Number(cs.fontWeight) >= 700;
+      const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+      const disabled = el.closest('button:disabled, input:disabled, [aria-disabled="true"]');
+      if (ratio < need && !disabled) {
+        const key = `${el.tagName}.${el.className}:${el.textContent.trim().slice(0, 24)}`;
+        if (!seen.has(key)) { seen.add(key); out.push(`${ratio.toFixed(2)} < ${need} ${key}`); }
+      }
+    });
+    return out;
+  });
+}
+
 // A large noisy JPEG (about 1600x1200) produced in the browser, to prove client-side downscaling to <= 400 KB.
 async function bigJpeg(page) {
   const b64 = await page.evaluate(() => {
@@ -133,4 +172,4 @@ async function finish(name) {
   process.exit(failures.length ? 1 : 0);
 }
 
-module.exports = { BASE, VIEWPORT, TAG, ok, step, sleep, api, demoUser, randomPair, openPage, shot, a11y, smallTargets, unlabelled, hOverflow, bigJpeg, money, finish, launch };
+module.exports = { contrastIssues, BASE, VIEWPORT, TAG, ok, step, sleep, api, demoUser, randomPair, openPage, shot, a11y, smallTargets, unlabelled, hOverflow, bigJpeg, money, finish, launch };

@@ -52,9 +52,16 @@ const digitsOf = async (page, name) => {
   await rp.getByText('Pickup PIN', { exact: true }).first().waitFor();
 
   step('Rider: tracking screen with milestones, PIN cards, relay panel, tracking link and custody timeline');
+  const firstPickup = await digitsOf(rp, /^Pickup PIN:/);
+  const firstDelivery = await digitsOf(rp, /^Delivery PIN:/);
+  ok(/^\d{4}$/.test(firstPickup) && /^\d{4}$/.test(firstDelivery) && firstPickup !== firstDelivery, `pickup PIN ${firstPickup} and delivery PIN ${firstDelivery} are shown as 4 digits`);
+  await rp.getByRole('button', { name: 'New PINs', exact: true }).click();
+  await rp.getByRole('button', { name: 'Issue new PINs' }).click();
+  await rp.getByText('New PINs issued', { exact: true }).first().waitFor();
+  await rp.waitForFunction((old) => { const e = document.querySelector('[aria-label^="Pickup PIN:"]'); return e && !e.getAttribute('aria-label').includes(old); }, firstPickup.split('').join(' '));
   const pickupPin = await digitsOf(rp, /^Pickup PIN:/);
   const deliveryPin = await digitsOf(rp, /^Delivery PIN:/);
-  ok(/^\d{4}$/.test(pickupPin) && /^\d{4}$/.test(deliveryPin) && pickupPin !== deliveryPin, `pickup PIN ${pickupPin} and delivery PIN ${deliveryPin} are shown as 4 digits`);
+  ok(pickupPin !== firstPickup && deliveryPin !== firstDelivery, `"New PINs" issued fresh PINs (${pickupPin} / ${deliveryPin})`);
   const labels = await rp.locator('.milestones .milestone').evaluateAll((els) => els.map((li) => [...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()));
   ok(JSON.stringify(labels.slice(0, 4)) === JSON.stringify(['Planned', 'Authorized', 'In transit', 'Delivered']), `four milestones: ${labels.join(', ')}`);
   ok(await rp.getByText('Relay hand-off', { exact: true }).count() > 0, 'relay panel is shown');
@@ -146,7 +153,8 @@ const digitsOf = async (page, name) => {
   await d2.getByLabel('Delivery PIN').fill(deliveryPin);
   const jpeg = await T.bigJpeg(d2);
   ok(jpeg.length > 400 * 1024, `test photo is large (${Math.round(jpeg.length / 1024)} KB)`);
-  await d2.locator('input[type=file]').setInputFiles({ name: 'proof.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+  ok(await d2.locator('input[type=file][capture]').count() === 1 && await d2.locator('input[type=file]:not([capture])').count() === 1, 'the photo can be taken with the camera or chosen as a file');
+  await d2.getByLabel(/choose a photo file/).setInputFiles({ name: 'proof.jpg', mimeType: 'image/jpeg', buffer: jpeg });
   await d2.getByText('Photo ready').waitFor();
   const kb = Number(/(\d+) KB/.exec(await d2.locator('.photo-row').innerText())[1]);
   ok(kb > 0 && kb <= 400, `the photo was shrunk on the device to ${kb} KB (limit 400)`);

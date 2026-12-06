@@ -1,15 +1,15 @@
 /* Side-by-side demo page. The phone frames are iframes of the real app, so everything inside them uses the app styles. */
 body.demo-page { background: var(--backdrop); min-height: 100dvh; }
 #demo-root { display: block; padding: 20px 16px 32px; max-width: 1000px; margin: 0 auto; }
-.demo-head { text-align: center; margin-bottom: 18px; }
+.demo-head { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 10px; text-align: center; }
 .demo-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 800; font-size: 1.1rem; line-height: 1.1; text-align: left; min-height: 44px; }
 .demo-brand small { display: block; font-size: 0.7rem; color: var(--text-2); font-weight: 500; }
-.demo-head h1 { font-size: 1.7rem; letter-spacing: -0.02em; margin-top: 6px; }
-.demo-tag { color: var(--text-2); }
+.demo-head h1 { font-size: 1.5rem; letter-spacing: -0.02em; }
+.demo-tag { color: var(--text-2); font-size: 0.9rem; }
 .demo-stage { display: flex; gap: 28px; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
 .demo-phone { width: min(100%, 410px); }
-.demo-phone-title { text-align: center; font-size: 0.95rem; margin-bottom: 8px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.1em; }
-.demo-bezel { border: 10px solid #1b2430; border-radius: 42px; overflow: hidden; background: var(--bg); box-shadow: var(--shadow); height: min(780px, calc(100dvh - 120px)); min-height: 620px; }
+.demo-phone-title { text-align: center; font-size: 0.85rem; margin-bottom: 6px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.1em; }
+.demo-bezel { border: 10px solid #1b2430; border-radius: 42px; overflow: hidden; background: var(--bg); box-shadow: var(--shadow); height: min(780px, calc(100dvh - 190px)); min-height: 600px; }
 :root[data-theme='light'] .demo-bezel { border-color: #3a475a; }
 .demo-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
 .demo-caption { max-width: 760px; margin: 22px auto 0; color: var(--text-2); font-size: 0.92rem; }
@@ -22,4 +22,10 @@ body.demo-page { background: var(--backdrop); min-height: 100dvh; }
 .demo-pair a { display: inline-flex; align-items: center; min-height: 44px; }
 .demo-reset { min-height: 44px; padding: 0 6px; color: var(--accent); font-weight: 700; text-decoration: underline; }
 .demo-off { text-align: center; padding: 28px 12px; }
-@media (max-width: 880px) { .demo-bezel { height: min(780px, calc(100dvh - 140px)); } }
+@media (max-width: 880px) { .demo-bezel { height: min(780px, calc(100dvh - 150px)); } }
+/* Phones: the frames take the full width so the app inside keeps its 360px layout. */
+@media (max-width: 480px) {
+  #demo-root { padding: 10px 4px 24px; }
+  .demo-bezel { border-width: 4px; border-radius: 30px; }
+  .demo-caption { padding: 0 8px; }
+}
