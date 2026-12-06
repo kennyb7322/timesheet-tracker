@@ -9,6 +9,9 @@
 #   tests/run_contract.sh -k TestRelay             pass extra args to unittest (a test name filter)
 #   tests/run_contract.sh test_delivery            run one module (any unittest arguments work)
 #   PORT=8103 tests/run_contract.sh                another port
+#   RB_TEST_DEMO=0 tests/run_contract.sh           exploratory: a demo=false baseline (the demo-only tests then fail by design)
+#   tests/integration/run_config_matrix.sh         second configurations: demo=false with nothing configured, demo=true with handles set
+#   tests/integration/run_soak.sh [threads] [secs] concurrency soak (default 50 threads, 30 s) for SQLite locking
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${PORT:-8102}"

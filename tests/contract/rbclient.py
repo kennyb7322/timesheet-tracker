@@ -161,7 +161,7 @@ RB_CONFIG = os.environ.get("RB_CONFIG", "")
 RB_DATA_DIR = os.environ.get("RB_DATA_DIR", "")
 
 BASE_CFG = {
-    "demo": True,
+    "demo": os.environ.get("RB_TEST_DEMO", "1") != "0",       # RB_TEST_DEMO=0: run the suite against a demo=false baseline (exploratory)
     "rate_limit_scale": 100,
     "demo_autodispatch_seconds": 0,
     "demo_handoff_accept_seconds": 30,
