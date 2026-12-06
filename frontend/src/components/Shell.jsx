@@ -72,13 +72,18 @@ export default function Shell() {
   };
 
   const Page = (tabs.find((t) => t.key === tab) || tabs[0]).Page;
+  // The Ride tab stays mounted (hidden) in rider mode so a half-filled booking survives a trip to Wallet or Trips.
+  const onRideTab = mode === 'rider' && tab === 'ride';
+  const pageProps = {
+    toast, mode, openRide, goTab: selectTab, focusRide, clearFocus: () => setFocusRide(null), intent, clearIntent,
+  };
 
   return (
     <>
       <Header mode={mode} canSwitch={canRide && canDrive} onSwitch={switchMode} onShare={share} />
       <main className="app-main" ref={mainRef} id="main">
-        <Page toast={toast} mode={mode} openRide={openRide} goTab={selectTab}
-          focusRide={focusRide} clearFocus={() => setFocusRide(null)} intent={intent} clearIntent={clearIntent} />
+        {mode === 'rider' && <div hidden={!onRideTab}><RiderHome {...pageProps} /></div>}
+        {!onRideTab && <Page {...pageProps} />}
       </main>
       <BottomNav tabs={tabs} tab={tab} onTab={selectTab} />
     </>

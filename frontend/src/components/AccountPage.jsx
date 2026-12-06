@@ -3,13 +3,13 @@ import * as api from '../api/client';
 import { useAuth } from '../auth';
 import { useHealth } from '../health';
 import { useTheme } from '../theme';
-import { Segmented, Field, Spinner } from './shared';
+import { Segmented, Field, Spinner, Avatar } from './shared';
 import SecuritySection from './account/SecuritySection';
 import DeleteAccountSheet from './account/DeleteAccountSheet';
 import InstallPrompt from '../pwa/InstallPrompt';
 import { DriverAccountSection } from '../driver';
 import { StarIcon, LogoutIcon, SteeringIcon, SunIcon, MoonIcon } from '../icons';
-import { initial, DEMO_COPY } from '../format';
+import { DEMO_COPY } from '../format';
 
 export default function AccountPage({ toast }) {
   const { user, logout, patchUser } = useAuth();
@@ -46,7 +46,7 @@ export default function AccountPage({ toast }) {
   return (
     <div className="page">
       <div className="card center">
-        <div className="avatar" style={{ background: user.avatar_color, width: 72, height: 72, fontSize: '1.8rem', margin: '4px auto 10px' }} aria-hidden="true">{initial(user.name)}</div>
+        <div style={{ display: 'flex', justifyContent: 'center', margin: '4px auto 10px' }}><Avatar name={user.name} color={user.avatar_color} size={72} /></div>
         <h1 className="section-title" style={{ marginBottom: 2 }}>{user.name}</h1>
         <div className="muted">{isDemo ? 'Demo account (expires in 24 hours)' : user.email}</div>
         <div className="flex gap8 items-center" style={{ justifyContent: 'center', marginTop: 8 }}>

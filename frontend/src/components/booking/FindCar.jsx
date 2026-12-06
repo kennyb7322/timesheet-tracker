@@ -1,6 +1,6 @@
-import { Spinner } from '../shared';
+import { Spinner, Avatar } from '../shared';
 import { StarIcon } from '../../icons';
-import { tierLabel, vehicleLabel, initial, formatMoney } from '../../format';
+import { tierLabel, vehicleLabel, formatMoney } from '../../format';
 
 // "Find a car": nearby live drivers. Picking one locks the tier to that driver's vehicle and sends preferred_driver_id.
 export default function FindCar({ drivers, loading, selectedId, onSelect, hourly, demo }) {
@@ -13,7 +13,7 @@ export default function FindCar({ drivers, loading, selectedId, onSelect, hourly
           const selected = d.id === selectedId;
           return (
             <button key={d.id} type="button" className="car-opt" aria-pressed={selected} onClick={() => onSelect(selected ? null : d)}>
-              <span className="avatar" style={{ background: d.avatar_color }} aria-hidden="true">{initial(d.name)}</span>
+              <Avatar name={d.name} color={d.avatar_color} />
               <span className="grow">
                 <b>{d.name}</b>{' '}
                 <span className="pay-sub"><StarIcon style={{ width: 12, height: 12, color: 'var(--gold)', verticalAlign: 'text-top' }} /> {Number(d.rating).toFixed(2)}</span><br />

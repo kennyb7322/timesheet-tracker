@@ -19,3 +19,4 @@ export { default as Frame } from './Frame';
 export { formatMoney, formatTime, formatDate, formatDateTime, formatClock } from '../../format';
 export { default as ConfirmSheet } from './ConfirmSheet';
 export { useNow } from './useNow';
+export { default as Avatar } from './Avatar';

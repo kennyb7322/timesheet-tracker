@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import * as api from '../api/client';
 import { useHealth } from '../health';
 import {
-  MapView, MilestoneBar, KindBadge, StatusBadge, ScheduledBadge, RelayBadge, ConfirmSheet, Spinner, useNow,
+  MapView, Avatar, MilestoneBar, KindBadge, StatusBadge, ScheduledBadge, RelayBadge, ConfirmSheet, Spinner, useNow,
 } from './shared';
 import HireClock from './tracking/HireClock';
 import { ExtendSheet, AddStopSheet, ReportSheet, EndHireSheet } from './tracking/Sheets';
@@ -14,7 +14,7 @@ import DeliveryExtras from './tracking/DeliveryExtras';
 import { rebookPayload } from './tracking/rebook';
 import { prefLabel } from '../prefs';
 import { payLabel, DEMO_PAY } from '../payments';
-import { formatMoney, formatClock, formatDateTime, formatTime, vehicleLabel, tierLabel, initial } from '../format';
+import { formatMoney, formatClock, formatDateTime, formatTime, vehicleLabel, tierLabel } from '../format';
 import { StarIcon, CheckIcon, BackIcon, AlertIcon, ReceiptIcon, CalendarIcon } from '../icons';
 
 const OPEN = ['requested', 'accepted', 'arriving', 'in_progress'];
@@ -149,7 +149,7 @@ export default function RideTracking({ ride: initialRide, onBack, toast }) {
       {driver && ride.status !== 'cancelled' && (
         <div className="card">
           <div className="ride-head" style={{ marginBottom: 0 }}>
-            <div className="avatar" style={{ background: driver.avatar_color }} aria-hidden="true">{initial(driver.name)}</div>
+            <Avatar name={driver.name} color={driver.avatar_color} />
             <div className="grow">
               <div className="pay-name">{driver.name}</div>
               <div className="pay-sub"><StarIcon style={{ width: 13, height: 13, color: 'var(--gold)', verticalAlign: 'text-top' }} /> {Number(driver.rating).toFixed(2)} ({driver.rating_count})</div>

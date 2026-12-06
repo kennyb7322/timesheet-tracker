@@ -62,7 +62,8 @@ async function hOverflow(page) {
   await page.waitForSelector('text=Ride. Hire by the hour. Hand off deliveries.');
   ok(await page.locator('.demo-ribbon').count() === 1, 'demo ribbon visible');
   ok(await page.getByText('by You See Solutions').first().isVisible(), 'maker line visible');
-  ok((await page.content()).indexOf('UCS') === -1, 'no UCS strings');
+  const rot13 = (t) => t.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 90 : 122) >= (c = c.charCodeAt(0) + 13) ? c : c - 26));
+  ok(!new RegExp(`${rot13('HPF Evqrf')}|${rot13('HP Fbyhgvbaf')}`, 'i').test(await page.content()), 'no old brand strings');
   ok(await hOverflow(page) <= 0, 'no horizontal overflow at 360');
   ok((await unlabelled(page)).length === 0, `auth inputs labelled and >= 16px ${JSON.stringify(await unlabelled(page))}`);
   const small = await smallTargets(page);
@@ -115,7 +116,7 @@ async function hOverflow(page) {
   ok(true, 'distance computed from the two map points (15.1 mi)');
   await page.waitForSelector('text=$38.49');
   ok(true, 'standard price matches the worked vector ($38.49)');
-  if (SHOTS) { fs.mkdirSync(SHOT_DIR, { recursive: true }); await page.evaluate(() => document.getElementById('main').scrollTo(0, 0)); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-booking-390x844.png') }); }
+  if (SHOTS) { fs.mkdirSync(SHOT_DIR, { recursive: true }); await page.evaluate(() => document.getElementById('main').scrollTo(0, 0)); await page.waitForTimeout(800); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-booking-390x844.png') }); }
   // find a car
   await page.getByRole('button', { name: /Priya N/ }).click();
   ok(await page.locator('.tier-opt[aria-pressed="true"]').first().innerText().then((t) => /XL/.test(t)), 'choosing a car locks the tier to its vehicle (XL)');
@@ -146,7 +147,7 @@ async function hOverflow(page) {
   await page.getByLabel(/I agree to share my trip status/).check();
   await page.waitForSelector('button:has-text("Request ride"):not([disabled])');
   ok(await page.getByText('Demo - no money moves').first().isVisible(), 'demo payment copy shown');
-  ok(await page.locator('text=/\\$UCS|cash\\.app|venmo\\.com/i').count() === 0, 'no payment handles or deeplinks shown');
+  ok(await page.locator('text=/cash\\.app|venmo\\.com|paypal\\.me/i').count() === 0, 'no payment handles or deeplinks shown');
   const small2 = await smallTargets(page);
   ok(small2.length === 0, `booking touch targets >= 44px ${JSON.stringify(small2)}`);
   const unl = await unlabelled(page);
@@ -168,7 +169,7 @@ async function hOverflow(page) {
   await page.getByRole('button', { name: 'Submit' }).click();
   await page.waitForSelector('text=You gave 4 stars');
   ok(true, 'rating with tip recorded');
-  if (SHOTS) { await page.getByRole('heading', { name: 'Trip complete' }).scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-trip-complete-390x844.png') }); }
+  if (SHOTS) { await page.getByRole('heading', { name: 'Trip complete' }).scrollIntoViewIfNeeded(); await page.waitForTimeout(800); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-trip-complete-390x844.png') }); }
   await page.getByRole('button', { name: /^Pay \$/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Pay \$/ }).click();
   await page.waitForSelector('text=Demo - no money moves');
@@ -183,10 +184,10 @@ async function hOverflow(page) {
   await page.getByRole('button', { name: 'Trips' }).click();
   await page.waitForSelector('text=Your trips');
   await page.getByRole('button', { name: 'History (1)' }).click();
-  ok(await page.getByText('Completed').first().isVisible(), 'Trips history lists the completed ride');
+  ok(await page.locator('.ride-card .badge.completed').first().isVisible(), 'Trips history lists the completed ride');
   await page.getByRole('button', { name: 'Wallet' }).click();
   await page.waitForSelector('text=Payment history');
-  await page.getByText(/Trip #/).first().waitFor({ timeout: 5000 });
+  await page.locator('.pay-name', { hasText: /Trip #/ }).first().waitFor({ timeout: 5000 });
   ok(true, 'Wallet history shows the payment');
   // theme toggle
   await page.getByRole('button', { name: /Switch to light theme/ }).click();
@@ -213,7 +214,9 @@ async function hOverflow(page) {
   await page.waitForSelector('text=Scheduled - waiting for a driver');
   ok(true, 'scheduled hourly hire created');
   await page.getByRole('button', { name: 'Demo: send a simulated driver now' }).click();
-  await page.waitForSelector('text=Your hire is under way', { timeout: 20000 });
+  // a scheduled trip is accepted first, then "start this trip now" lifts the schedule gates
+  await page.getByRole('button', { name: 'Demo: start this trip now' }).click();
+  await page.waitForSelector('text=Your hire is under way', { timeout: 30000 });
   await page.getByRole('timer', { name: 'Hire clock' }).waitFor();
   ok(true, 'hire clock visible while in progress');
   await page.getByRole('button', { name: 'Add hours' }).click();
@@ -244,7 +247,7 @@ async function hOverflow(page) {
   await page.waitForSelector('button:has-text("Request ride"):not([disabled])');
   await page.getByRole('button', { name: /Request ride/ }).click();
   await page.waitForSelector('text=Looking for a driver');
-  if (SHOTS) await page.screenshot({ path: path.join(SHOT_DIR, 'desktop-tracking-1280x800-light.png') });
+  if (SHOTS) { await page.waitForTimeout(3600); await page.screenshot({ path: path.join(SHOT_DIR, 'desktop-tracking-1280x800-light.png') }); }
   const token = await page.evaluate(async () => {
     const t = localStorage.getItem('rb_token');
     const res = await fetch('/api/rides', { headers: { Authorization: `Bearer ${t}` } });

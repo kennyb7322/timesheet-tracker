@@ -18,7 +18,8 @@ export default function TrackPage({ token }) {
       setError('');
       setLost(false);
     } catch (e) {
-      if (e.status === 404 || e.status === 429) setError(e.message);
+      if (e.status === 404) setError('This tracking link was not found or has expired.');
+      else if (e.status === 429) setError(e.message);
       else setLost(true);
     }
   }, [token]);
@@ -38,7 +39,7 @@ export default function TrackPage({ token }) {
         <Logo />
         <div><div className="header-title">RideshareB<small>by You See Solutions</small></div></div>
       </div>
-      {error && <div className="banner error" role="alert"><AlertIcon />{error === 'Tracking link not found' ? 'This tracking link was not found or has expired.' : error}</div>}
+      {error && <div className="banner error" role="alert"><AlertIcon />{error}</div>}
       {!data && !error && <PageLoader label="Loading tracking" />}
       {data && (
         <>
