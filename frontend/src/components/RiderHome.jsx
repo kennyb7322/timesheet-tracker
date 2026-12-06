@@ -20,6 +20,7 @@ const SERVICES = [
 export default function RiderHome({ toast, focusRide, clearFocus, intent, clearIntent }) {
   const { user } = useAuth();
   const [service, setService] = useState(intent?.go || 'ride');
+  const [startGo] = useState(intent?.go || null); // a ?go= deep link means "book": do not jump into an open trip
   const [ride, setRide] = useState(null);
   const [open, setOpen] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +42,7 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
       const live = rides.filter((r) => OPEN.includes(r.status));
       setOpen(live);
       const nowRide = live.find((r) => !r.upcoming && !(r.status === 'requested' && r.scheduled_at));
-      if (nowRide && reload === 0) setRide(nowRide);
+      if (nowRide && reload === 0 && !startGo) setRide(nowRide);
     }).catch(() => {}).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps

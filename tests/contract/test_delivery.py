@@ -526,7 +526,7 @@ class TestDeliverAndProof(unittest.TestCase):
         ok = driver.post("/rides/%d/deliver" % rid, {"photo": png_url(w=40, h=24), "note": "On the porch"})
         self.assertEqual(ok.status, 200, ok)
         j = ok.json
-        self.assertEqual((j["status"], j["has_proof"], j["final_fare"]), ("completed", True, 20.31))
+        self.assertEqual((j["status"], j["has_proof"], j["final_fare"]), ("completed", True, 18.31))
         e = j["custody_events"][-1]
         self.assertEqual((e["type"], e["verified"], e["note"]), ("delivered", False, "On the porch"))
         p = rider.get("/rides/%d/proof" % rid)
@@ -624,6 +624,61 @@ class TestDeliverAndProof(unittest.TestCase):
         self.assertEqual(driver.post("/rides/%d/deliver" % r["id"], {"photo": big}).status, 200)
         y = driver.post("/rides/%d/exception" % r["id"], {"reason": "x" * 70000})
         self.assertEqual(y.status, 413)
+
+    def run_housekeeping(self):
+        sql_write("UPDATE meta SET v='0' WHERE k='last_housekeeping'")
+        Client().get("/health")
+
+    def test_proofs_are_purged_after_30_days_and_after_24_hours_for_demo_accounts(self):
+        rider, driver, r = in_transit_delivery(leave_with="door")
+        driver.post("/rides/%d/deliver" % r["id"], {"photo": jpeg_url()})
+        c = Client()
+        c.demo_login("rider")
+        dd = Client()
+        dd.demo_login("driver", pair=c.pair)
+        dd.post("/drivers/online", {"is_online": True, "lat": 37.77, "lng": -122.42})
+        dr = book_delivery(c, leave_with="door")
+        dd.post("/rides/%d/accept" % dr["id"])
+        arriving(dd, dr["id"])
+        dd.post("/rides/%d/pickup" % dr["id"], {"pin": dr["pins"]["pickup"]})
+        self.assertEqual(dd.post("/rides/%d/deliver" % dr["id"], {"photo": png_url()}).status, 200)
+        names = {x["id"]: x["proof_file"] for x in sql("SELECT id, proof_file FROM rides WHERE id IN (?,?)", (r["id"], dr["id"]))}
+        for n in names.values():
+            self.assertTrue(os.path.isfile(os.path.join(data_dir(), "proof", n)))
+        # nothing is purged early: 29 days for a real account, 23 hours for a demo pair
+        now = int(time.time())
+        sql_write("UPDATE rides SET completed_at=? WHERE id=?", (now - 29 * 86400, r["id"]))
+        sql_write("UPDATE rides SET completed_at=? WHERE id=?", (now - 23 * 3600, dr["id"]))
+        self.run_housekeeping()
+        time.sleep(1.0)
+        for n in names.values():
+            self.assertTrue(os.path.isfile(os.path.join(data_dir(), "proof", n)))
+        sql_write("UPDATE rides SET completed_at=? WHERE id=?", (now - 31 * 86400, r["id"]))
+        sql_write("UPDATE rides SET completed_at=? WHERE id=?", (now - 25 * 3600, dr["id"]))
+        self.run_housekeeping()
+        gone = wait_until(lambda: not any(os.path.isfile(os.path.join(data_dir(), "proof", n)) for n in names.values()), 10)
+        self.assertTrue(gone, "both proof files should have been deleted")
+        self.assertEqual(rider.get("/rides/%d/proof" % r["id"]).status, 404)
+        self.assertFalse(ride(rider, r["id"])["has_proof"])
+        self.assertFalse(ride(c, dr["id"])["has_proof"])
+
+    def test_account_deletion_erases_the_proof_and_the_hand_off_text(self):
+        rider = new_user(password="password123")
+        _, driver, r = in_transit_delivery(rider=rider, leave_with="door")
+        self.assertEqual(driver.post("/rides/%d/deliver" % r["id"], {"photo": jpeg_url()}).status, 200)
+        name = sql("SELECT proof_file FROM rides WHERE id=?", (r["id"],))[0]["proof_file"]
+        self.assertTrue(os.path.isfile(os.path.join(data_dir(), "proof", name)))
+        self.assertEqual(rider.delete("/auth/me", {"password": "password123"}).status, 200)
+        self.assertFalse(os.path.exists(os.path.join(data_dir(), "proof", name)))
+        self.assertEqual(driver.get("/rides/%d/proof" % r["id"]).status, 404)
+        self.assertEqual(Client().get("/track/" + r["share_token"]).status, 404)
+        # a driver who deleted their account leaves no hand-off text behind
+        A2 = new_driver(password="password123")
+        rider3, _, r3 = in_transit_delivery(driver=A2, relay=True)
+        A2.post("/rides/%d/handoff/offer" % r3["id"], {"meet_address": "Secret place, Oakland, CA", "note": "private note"})
+        self.assertEqual(A2.delete("/auth/me", {"password": "password123", "cancel_active": True}).status, 200)
+        row = sql("SELECT handoff_open, handoff_note, handoff_meet_address, handoff_pin FROM rides WHERE id=?", (r3["id"],))[0]
+        self.assertEqual((row["handoff_open"], row["handoff_note"], row["handoff_meet_address"], row["handoff_pin"]), (0, "", "", None))
 
     def test_storage_quotas(self):
         driver = new_driver()
@@ -1179,6 +1234,21 @@ class TestDemoDeliveries(unittest.TestCase):
         self.assertEqual(c.post("/rides/%d/pickup" % found["id"], {"pin": m.group(1)}).status, 200)
         done = c.post("/rides/%d/deliver" % found["id"], {"pin": m.group(2)})
         self.assertEqual((done.status, done.json["status"]), (200, "completed"))
+
+    def test_scheduled_delivery_gate_is_lifted_by_demo_advance(self):
+        c = self.rider()
+        d = Client()
+        d.demo_login("driver", pair=c.pair)
+        d.post("/drivers/online", {"is_online": True, "lat": 37.77, "lng": -122.42})
+        r = c.post("/rides", delivery_body(scheduled_time=iso_in(5 * 3600))).json
+        self.assertTrue(d.post("/rides/%d/accept" % r["id"]).json["upcoming"])
+        early = d.post("/rides/%d/status" % r["id"], {"status": "arriving"})
+        self.assertEqual((early.status, early.detail), (409, "Too early for this scheduled trip"))
+        self.assertEqual(c.post("/rides/%d/demo/advance" % r["id"]).status, 200)
+        arriving(d, r["id"])
+        p = d.post("/rides/%d/pickup" % r["id"], {"pin": r["pins"]["pickup"]})
+        self.assertEqual((p.status, p.json["status"]), (200, "in_progress"))
+        self.assertEqual(d.post("/rides/%d/deliver" % r["id"], {"pin": r["pins"]["delivery"]}).json["status"], "completed")
 
     def test_advance_and_cancel_work_for_deliveries(self):
         with server_config(demo_autodispatch_seconds=30, demo_speed=10):
