@@ -1,30 +1,88 @@
 import { useState, useEffect } from 'react';
 import * as api from '../api/client';
+import { useAuth } from '../auth';
+import { Segmented, PageLoader, KindBadge, StatusBadge, ScheduledBadge } from './shared';
 import BookingFlow from './BookingFlow';
 import RideTracking from './RideTracking';
+import InstallPrompt from '../pwa/InstallPrompt';
+import { DeliveryBooking, FreightBooking } from '../booking';
+import { CarIcon, PackageIcon, TruckIcon, ChevronIcon } from '../icons';
+import { formatMoney } from '../format';
 
-const ACTIVE = ['requested', 'accepted', 'arriving', 'in_progress'];
+const OPEN = ['requested', 'accepted', 'arriving', 'in_progress'];
+const SERVICES = [
+  { value: 'ride', label: 'Ride', Icon: CarIcon },
+  { value: 'deliver', label: 'Deliver', Icon: PackageIcon },
+  { value: 'freight', label: 'Freight', Icon: TruckIcon },
+];
 
-export default function RiderHome({ toast }) {
-  const [activeRide, setActiveRide] = useState(null);
+// Rider Ride tab: booking (Ride | Deliver | Freight) or the tracking view of a chosen trip.
+export default function RiderHome({ toast, focusRide, clearFocus, intent, clearIntent }) {
+  const { user } = useAuth();
+  const [service, setService] = useState(intent?.go || 'ride');
+  const [ride, setRide] = useState(null);
+  const [open, setOpen] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
 
-  // On mount, resume any in-flight ride.
+  useEffect(() => { if (intent?.go) clearIntent?.(['go']); }, [intent?.go, clearIntent]);
+
+  // Resume: open the most recent live trip that is not weeks away, and list the others on the booking page.
   useEffect(() => {
-    api.myRides()
-      .then((rides) => {
-        const live = rides.find((r) => ACTIVE.includes(r.status)
-          || (r.status === 'completed' && r.payment_status !== 'paid'));
-        if (live) setActiveRide(live);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+    let alive = true;
+    if (focusRide) {
+      setLoading(true);
+      api.getRide(focusRide).then((r) => { if (alive) setRide(r); }).catch((e) => toast(e.message, 'error'))
+        .finally(() => { if (alive) { setLoading(false); clearFocus(); } });
+      return () => { alive = false; };
+    }
+    api.myRides({ limit: 30 }).then((rides) => {
+      if (!alive) return;
+      const live = rides.filter((r) => OPEN.includes(r.status));
+      setOpen(live);
+      const nowRide = live.find((r) => !r.upcoming && !(r.status === 'requested' && r.scheduled_at));
+      if (nowRide && reload === 0) setRide(nowRide);
+    }).catch(() => {}).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRide, reload]);
 
-  if (loading) return <div className="center-load"><span className="spinner" /></div>;
+  if (loading) return <PageLoader label="Loading your trips" />;
 
-  if (activeRide) {
-    return <RideTracking ride={activeRide} toast={toast} onDone={() => setActiveRide(null)} />;
+  if (ride) {
+    return (
+      <RideTracking key={ride.id} ride={ride} toast={toast}
+        onBack={() => { setRide(null); setLoading(true); setReload((n) => n + 1); }} />
+    );
   }
-  return <BookingFlow toast={toast} onBooked={setActiveRide} />;
+
+  const others = open;
+
+  return (
+    <div className="page">
+      <h1 className="section-title">Where to, {user?.name?.split(' ')[0]}?</h1>
+      <p className="section-sub">Ride. Hire by the hour. Hand off deliveries.</p>
+      <InstallPrompt variant="banner" />
+
+      {others.length > 0 && (
+        <div className="mb12">
+          <div className="card-title">Your open trips</div>
+          {others.map((r) => (
+            <button key={r.id} type="button" className="ride-card" onClick={() => setRide(r)} style={{ marginBottom: 8 }}>
+              <div className="row-between">
+                <span className="flex gap8 wrap"><KindBadge kind={r.kind} /><StatusBadge status={r.status} />{r.scheduled_at && <ScheduledBadge at={r.scheduled_at} />}</span>
+                <ChevronIcon style={{ width: 18, height: 18 }} />
+              </div>
+              <div className="row-between mt8"><span className="small">{r.pickup_address}</span><b className="mono">{formatMoney(r.final_fare || r.fare_estimate)}</b></div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <Segmented label="Service" value={service} onChange={setService} options={SERVICES} />
+      {service === 'ride' && <BookingFlow toast={toast} onBooked={setRide} />}
+      {service === 'deliver' && <DeliveryBooking toast={toast} onBooked={setRide} />}
+      {service === 'freight' && <FreightBooking toast={toast} onBooked={setRide} />}
+    </div>
+  );
 }

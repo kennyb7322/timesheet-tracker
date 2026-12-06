@@ -1,11 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#16E0A3"/>
-      <stop offset="1" stop-color="#0FB587"/>
-    </linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16E0A3"/><stop offset="1" stop-color="#0FB587"/></linearGradient>
   </defs>
-  <rect width="100" height="100" rx="24" fill="#0A0E14"/>
-  <rect x="10" y="10" width="80" height="80" rx="20" fill="url(#g)"/>
-  <text x="50" y="64" font-family="DM Sans, sans-serif" font-size="40" font-weight="800" fill="#04130E" text-anchor="middle">UC</text>
+  <rect width="64" height="64" rx="14.08" fill="#0A0E14"/>
+  <g transform="translate(8.96 8.96) scale(0.72)">
+    <rect width="64" height="64" rx="16" fill="url(#g)"/>
+    <path d="M18 46V18h13a8 8 0 0 1 0 16H18m12 0h4a7 7 0 0 1 0 14H18" fill="none" stroke="#04130E" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

@@ -11,3 +11,10 @@ wheels/
 
 # Runtime SQLite database (recreated + seeded on startup)
 data/*.db
+
+# RideshareB PHP backend: real config and runtime data never go in git
+server/api/config.php
+rb-data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

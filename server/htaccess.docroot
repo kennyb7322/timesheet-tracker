@@ -1,0 +1,60 @@
+# RideshareB docroot .htaccess (SPEC 9.4). Copy to the docroot as .htaccess.
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# Authorization header for PHP (the app also reads X-RB-Authorization)
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Deny direct PHP in the API tree except the front controller (covers config.php, config.sample.php and every module)
+RewriteRule ^api/lib/ - [F,L]
+RewriteRule ^api/tests/ - [F,L]
+RewriteRule ^api/(?!index\.php$).+\.php$ - [F,L]
+
+# API: everything that is not a real file goes to the front controller
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^api/ api/index.php [L,QSA]
+
+# Single page app: non-files fall back to index.html
+RewriteCond %{REQUEST_URI} !^/api/
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]
+</IfModule>
+
+<FilesMatch "^config.*\.php$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</FilesMatch>
+
+<FilesMatch "^\.|\.(sqlite|sqlite-wal|sqlite-shm|key|log|bak)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_mime.c>
+AddType application/manifest+json .webmanifest
+</IfModule>
+
+<IfModule mod_headers.c>
+Header always set X-Content-Type-Options "nosniff"
+Header always set Referrer-Policy "no-referrer"
+Header always set X-Frame-Options "SAMEORIGIN"
+Header always set Permissions-Policy "geolocation=(self), camera=(self), microphone=()"
+Header always set Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+
+<FilesMatch "(^index\.html|^sw\.js|^manifest\.webmanifest|^demo\.html)$">
+    Header set Cache-Control "no-cache"
+</FilesMatch>
+<If "%{REQUEST_URI} =~ m#^/assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+</If>
+</IfModule>
+
+<IfModule mod_deflate.c>
+AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml application/manifest+json
+</IfModule>

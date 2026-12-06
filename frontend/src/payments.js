@@ -1,11 +1,12 @@
-// Display metadata for each supported payment method.
+// Display metadata for each payment method. Handles and deeplinks never live here: the server decides.
 export const PAY_META = {
-  cashapp: { label: 'Cash App', short: '$', bg: '#00D632', sub: 'Instant transfer' },
-  venmo:   { label: 'Venmo',    short: 'V', bg: '#3D95CE', sub: 'Instant transfer' },
-  paypal:  { label: 'PayPal',   short: 'P', bg: '#003087', sub: 'Send to handle' },
-  zelle:   { label: 'Zelle',    short: 'Z', bg: '#6D1ED4', sub: 'Bank transfer' },
-  stripe:  { label: 'Card',     short: '⬤', bg: '#635BFF', sub: 'Credit / debit' },
-  cash:    { label: 'Cash',     short: '$', bg: '#16A34A', sub: 'Pay driver direct' },
+  stripe:  { label: 'Credit / Debit Card', short: 'CC', bg: '#4B44D6', sub: 'Card' },
+  cashapp: { label: 'Cash App', short: '$', bg: '#0A8A2E', sub: 'Cash App' },
+  venmo:   { label: 'Venmo', short: 'V', bg: '#2A7CB0', sub: 'Venmo' },
+  paypal:  { label: 'PayPal', short: 'P', bg: '#003087', sub: 'PayPal' },
+  zelle:   { label: 'Zelle', short: 'Z', bg: '#6D1ED4', sub: 'Zelle' },
+  cash:    { label: 'Cash', short: '$', bg: '#15803D', sub: 'Pay your driver' },
 };
-
 export const PAY_ORDER = ['stripe', 'cashapp', 'venmo', 'paypal', 'zelle', 'cash'];
+export const payLabel = (m) => PAY_META[m]?.label || m;
+export const DEMO_PAY = 'Demo - no money moves';

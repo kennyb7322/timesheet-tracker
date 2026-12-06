@@ -1,175 +1,256 @@
 import { useState, useEffect, useRef } from 'react';
 import * as api from '../api/client';
-import MapView from './MapView';
-import Modal from './Modal';
-import { PAY_META } from '../payments';
-import { StarIcon, CarIcon, CheckIcon } from '../icons';
+import { useHealth } from '../health';
+import {
+  MapView, MilestoneBar, KindBadge, StatusBadge, ScheduledBadge, RelayBadge, ConfirmSheet, Spinner, useNow,
+} from './shared';
+import HireClock from './tracking/HireClock';
+import { ExtendSheet, AddStopSheet, ReportSheet, EndHireSheet } from './tracking/Sheets';
+import RatingSheet from './tracking/RatingSheet';
+import PaySheet from './tracking/PaySheet';
+import ReceiptSheet from './tracking/ReceiptSheet';
+import DemoAdvanceButton from './tracking/DemoAdvanceButton';
+import DeliveryExtras from './tracking/DeliveryExtras';
+import { rebookPayload } from './tracking/rebook';
+import { prefLabel } from '../prefs';
+import { payLabel, DEMO_PAY } from '../payments';
+import { formatMoney, formatClock, formatDateTime, formatTime, vehicleLabel, tierLabel, initial } from '../format';
+import { StarIcon, CheckIcon, BackIcon, AlertIcon, ReceiptIcon, CalendarIcon } from '../icons';
 
-const STEPS = [
-  { key: 'requested', label: 'Finding your driver' },
-  { key: 'accepted', label: 'Driver on the way' },
-  { key: 'arriving', label: 'Driver arriving' },
-  { key: 'in_progress', label: 'On your trip' },
-  { key: 'completed', label: 'Trip complete' },
-];
+const OPEN = ['requested', 'accepted', 'arriving', 'in_progress'];
 
-export default function RideTracking({ ride: initial, onDone, toast }) {
-  const [ride, setRide] = useState(initial);
-  const [payInfo, setPayInfo] = useState(null);
-  const [paying, setPaying] = useState(false);
-  const timer = useRef(null);
+function headline(ride) {
+  const scheduled = !!ride.scheduled_at;
+  switch (ride.status) {
+    case 'requested': return scheduled ? 'Scheduled - waiting for a driver' : 'Looking for a driver';
+    case 'accepted': return ride.upcoming ? 'Driver confirmed for your scheduled trip' : 'Your driver is on the way';
+    case 'arriving': return 'Your driver is arriving';
+    case 'in_progress': return ride.mode === 'hourly' ? 'Your hire is under way' : (ride.kind === 'ride' ? 'On your trip' : 'On the way');
+    case 'completed': return ride.kind === 'delivery' ? 'Delivered' : 'Trip complete';
+    default: return 'Cancelled';
+  }
+}
 
-  // Poll for status changes while the ride is live.
+export default function RideTracking({ ride: initialRide, onBack, toast }) {
+  const { demo } = useHealth();
+  const [ride, setRide] = useState(initialRide);
+  const [lost, setLost] = useState(false);
+  const [sheet, setSheet] = useState('');
+  const [busy, setBusy] = useState('');
+  const [skipped, setSkipped] = useState(false);
+  const idRef = useRef(initialRide.id);
+
+  const open = OPEN.includes(ride.status);
+  const now = useNow((ride.status === 'requested' && !!(ride.expires_at || ride.reserved_until)) || ride.status === 'in_progress');
+
+  // Poll every 4 s while the trip is open and the tab is visible; refresh at once when it becomes visible again.
   useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
     const tick = async () => {
-      try {
-        const r = await api.getRide(ride.id);
-        setRide(r);
-      } catch { /* ignore */ }
+      if (document.hidden) return;
+      try { const r = await api.getRide(idRef.current); if (alive) { setRide(r); setLost(false); } }
+      catch (e) { if (alive && e.status !== 404) setLost(true); }
     };
-    timer.current = setInterval(tick, 4000);
-    return () => clearInterval(timer.current);
-  }, [ride.id]);
+    const t = setInterval(tick, 4000);
+    const vis = () => { if (!document.hidden) tick(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, [open]);
 
-  const stepIdx = STEPS.findIndex((s) => s.key === ride.status);
-  const center = { lat: ride.pickup_lat, lng: ride.pickup_lng };
-  const driver = ride.driver;
+  const refresh = async () => { try { setRide(await api.getRide(ride.id)); } catch { /* next poll */ } };
+  const close = () => setSheet('');
 
   const cancel = async () => {
-    try {
-      await api.cancelRide(ride.id);
-      toast('Ride cancelled', 'info');
-      onDone();
-    } catch (e) { toast(e.message, 'error'); }
+    setBusy('cancel');
+    try { await api.cancelRide(ride.id, 'Rider cancelled'); toast('Trip cancelled. Cancelled trips are not charged.', 'info'); close(); await refresh(); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(''); }
   };
 
-  const pay = async () => {
-    setPaying(true);
-    try {
-      const info = await api.payRide(ride.id);
-      setPayInfo(info);
-      if (info.payment_status === 'paid') toast('Payment confirmed — thank you!', 'success');
-    } catch (e) { toast(e.message, 'error'); }
-    finally { setPaying(false); }
+  const tryAgain = async () => {
+    setBusy('again');
+    try { const r = await api.createRide(rebookPayload(ride)); setRide(r); idRef.current = r.id; setSkipped(false); toast('Requested again. Finding your driver...', 'success'); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(''); }
   };
 
-  if (ride.status === 'cancelled') {
-    return (
-      <div className="page">
-        <div className="empty" style={{ paddingTop: 80 }}>
-          <p>This ride was cancelled.</p>
-          <button className="btn btn-primary" style={{ marginTop: 20, maxWidth: 240, margin: '20px auto 0' }} onClick={onDone}>Book another ride</button>
-        </div>
-      </div>
-    );
+  const driver = ride.driver;
+  const hourly = ride.mode === 'hourly';
+  const events = ride.custody_events || [];
+  const lastCancel = [...events].reverse().find((e) => e.type === 'cancelled');
+  const noDriver = ride.status === 'cancelled' && /no driver found/i.test(lastCancel?.note || '');
+  const reservedLeft = ride.reserved_until ? Math.floor((new Date(ride.reserved_until).getTime() - now) / 1000) : 0;
+  const expiresLeft = ride.expires_at ? Math.floor((new Date(ride.expires_at).getTime() - now) / 1000) : null;
+  const fare = Number(ride.final_fare || ride.fare_estimate);
+  const rated = !!ride.my_rating || skipped;
+  const paid = ride.payment_status === 'paid';
+  const canCancel = ['requested', 'accepted', 'arriving'].includes(ride.status) || (ride.status === 'in_progress' && !!ride.flag);
+  const showStops = ride.stops_count > 0 && ride.status === 'in_progress';
+
+  // Illustrative driver position along the route while in progress (not GPS).
+  let progress = 0;
+  if (ride.status === 'in_progress' && ride.started_at) {
+    const total = hourly ? ride.duration_hours * 3600 : Math.max(ride.est_minutes * 60, 60);
+    progress = Math.min(0.95, (now - new Date(ride.started_at).getTime()) / 1000 / total);
   }
+  const knownCoords = ride.distance_source === 'coordinates';
+  const mapPickup = knownCoords ? { lat: ride.pickup_lat, lng: ride.pickup_lng } : undefined;
+  const mapDrop = !hourly && ride.dropoff_address ? { lat: knownCoords ? ride.dropoff_lat : 0, lng: knownCoords ? ride.dropoff_lng : 0 } : null;
+  const mapStops = (ride.stops || []).map((s) => ({ lat: s.lat, lng: s.lng }));
 
   return (
     <div className="page">
-      <MapView center={center} drivers={driver ? [{ id: driver.id, lat: driver.current_lat, lng: driver.current_lng, avatar_color: driver.avatar_color }] : []}
-        pickupLabel="Pickup" tall badge={STEPS[stepIdx]?.label} />
-
-      <div style={{ height: 16 }} />
-
-      {/* Progress steps */}
-      <div className="card">
-        {STEPS.map((s, i) => (
-          <div key={s.key} className="row-between" style={{ padding: '8px 0', opacity: i <= stepIdx ? 1 : 0.4 }}>
-            <div className="flex gap8" style={{ alignItems: 'center' }}>
-              <div style={{
-                width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center',
-                background: i < stepIdx ? 'var(--accent)' : i === stepIdx ? 'var(--accent-soft)' : 'var(--bg-hover)',
-                color: i < stepIdx ? '#04130E' : 'var(--accent)', border: i === stepIdx ? '2px solid var(--accent)' : '1px solid var(--border)',
-              }}>
-                {i < stepIdx ? <CheckIcon style={{ width: 15, height: 15 }} /> : <span style={{ fontSize: 12, fontWeight: 700 }}>{i + 1}</span>}
-              </div>
-              <span style={{ fontWeight: i === stepIdx ? 700 : 500 }}>{s.label}</span>
-            </div>
-            {i === stepIdx && ride.status !== 'completed' && <span className="spinner" style={{ borderColor: 'var(--border)', borderTopColor: 'var(--accent)' }} />}
-          </div>
-        ))}
+      <div className="row-between mb12">
+        <button type="button" className="btn-link" onClick={onBack} style={{ paddingLeft: 0 }}><BackIcon style={{ width: 18, height: 18, verticalAlign: 'text-bottom' }} /> Book another</button>
+        <span className="muted small mono">Trip #{ride.id}</span>
       </div>
 
-      {/* Driver card */}
-      {driver && (
+      <div className="flex gap8 wrap mb8">
+        <KindBadge kind={ride.kind} />
+        <StatusBadge status={ride.status} />
+        {ride.scheduled_at && <ScheduledBadge at={ride.scheduled_at} />}
+        {ride.relay && <RelayBadge />}
+      </div>
+      <h1 className="section-title" role="status" aria-live="polite">{headline(ride)}</h1>
+      {lost && <div className="reconnect" role="status">Reconnecting...</div>}
+
+      <div className="card">
+        <MilestoneBar milestones={ride.milestones} milestone={ride.milestone} />
+      </div>
+
+      <MapView pickup={mapPickup} dropoff={mapDrop} stops={mapStops} driver={driver && ['accepted', 'arriving', 'in_progress', 'completed'].includes(ride.status) ? driver : null}
+        status={ride.status} progress={progress} tall pickupLabel="Pickup" />
+      <div className="mt16" />
+
+      {ride.status === 'requested' && (
         <div className="card">
-          <div className="ride-head">
-            <div className="avatar" style={{ background: driver.avatar_color }}>{driver.name.charAt(0)}</div>
-            <div style={{ flex: 1 }}>
-              <div className="pay-name">{driver.name}</div>
-              <div className="pay-sub flex gap8" style={{ alignItems: 'center' }}>
-                <StarIcon style={{ width: 13, height: 13, color: 'var(--gold)' }} /> {driver.rating.toFixed(2)}
-                {driver.vehicle && <span>· {driver.vehicle.color} {driver.vehicle.make} {driver.vehicle.model}</span>}
-              </div>
-            </div>
-            {driver.vehicle && <div className="pill mono">{driver.vehicle.plate}</div>}
-          </div>
+          {ride.scheduled_at && <p className="row-between mb8"><span className="muted"><CalendarIcon style={{ width: 16, height: 16, verticalAlign: 'text-bottom' }} /> Pickup time</span><b>{formatDateTime(ride.scheduled_at)}</b></p>}
+          {reservedLeft > 0 && <p className="banner info" role="status">Your chosen driver has first look for another {formatClock(reservedLeft)}, then other drivers can accept.</p>}
+          {expiresLeft !== null && <p className="muted" role="timer">We keep looking until {formatTime(ride.expires_at)}{expiresLeft > 0 ? ` (${formatClock(expiresLeft)} left)` : ''}. Unaccepted requests are cancelled after that.</p>}
+          <div className="mt12"><DemoAdvanceButton ride={ride} onDone={setRide} toast={toast} /></div>
         </div>
       )}
 
-      {/* Trip summary */}
-      <div className="card">
-        <div className="row-between" style={{ marginBottom: 10 }}>
-          <span className={`badge ${ride.status}`}>{ride.status.replace('_', ' ')}</span>
-          <span className="pill">{ride.mode === 'hourly' ? `Hire · ${ride.duration_hours}h` : 'Single trip'}</span>
+      {ride.status === 'cancelled' && (
+        <div className="card">
+          <h2 className="pay-name" style={{ fontSize: '1.1rem' }}>{noDriver ? 'No driver found' : 'This trip was cancelled'}</h2>
+          <p className="muted mt8">{noDriver ? 'No driver accepted in time. Nothing was charged.' : 'Cancelled trips are not charged in this version.'}</p>
+          {lastCancel?.note && !noDriver && <p className="muted small mt8">{lastCancel.note}</p>}
+          <button type="button" className="btn btn-primary mt12" onClick={tryAgain} disabled={busy === 'again'}>{busy === 'again' ? <Spinner label="Working" /> : 'Try again'}</button>
         </div>
+      )}
+
+      {(ride.status === 'accepted' || ride.status === 'arriving') && ride.scheduled_at && (
+        <div className="card">
+          <p className="row-between"><span className="muted"><CalendarIcon style={{ width: 16, height: 16, verticalAlign: 'text-bottom' }} /> Pickup time</span><b>{formatDateTime(ride.scheduled_at)}</b></p>
+          <div className="mt12"><DemoAdvanceButton ride={ride} onDone={setRide} toast={toast} /></div>
+        </div>
+      )}
+
+      {driver && ride.status !== 'cancelled' && (
+        <div className="card">
+          <div className="ride-head" style={{ marginBottom: 0 }}>
+            <div className="avatar" style={{ background: driver.avatar_color }} aria-hidden="true">{initial(driver.name)}</div>
+            <div className="grow">
+              <div className="pay-name">{driver.name}</div>
+              <div className="pay-sub"><StarIcon style={{ width: 13, height: 13, color: 'var(--gold)', verticalAlign: 'text-top' }} /> {Number(driver.rating).toFixed(2)} ({driver.rating_count})</div>
+              {driver.vehicle && <div className="pay-sub">{vehicleLabel(driver.vehicle)} - {tierLabel(driver.vehicle.tier)}</div>}
+            </div>
+            {driver.vehicle?.plate && <span className="pill mono" aria-label={`Licence plate ${driver.vehicle.plate}`}>{driver.vehicle.plate}</span>}
+          </div>
+          {demo && driver.is_demo && <p className="demo-note mt8">Demo drivers are simulated near your pickup.</p>}
+        </div>
+      )}
+
+      {hourly && open && ride.status !== 'requested' && (
+        <div className="card">
+          <div className="card-title">Your hire</div>
+          <HireClock ride={ride} />
+          {showStops && <p className="mt12" role="status">Stop {Math.min(ride.stops_done + 1, ride.stops_count)} of {ride.stops_count}{ride.stops_done >= ride.stops_count ? ' (all reached)' : ''}</p>}
+          {ride.end_requested_at && <p className="banner warn mt12" role="status"><AlertIcon />You asked to end this hire. Your driver completes it, or it completes automatically 30 minutes after your request.</p>}
+          <div className="flex gap8 wrap mt12">
+            <button type="button" className="btn btn-dark btn-sm" onClick={() => setSheet('extend')}>Add hours</button>
+            <button type="button" className="btn btn-dark btn-sm" onClick={() => setSheet('stop')} disabled={ride.stops_count >= 8}>Add a stop</button>
+            {ride.status === 'in_progress' && !ride.end_requested_at && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSheet('end')}>End hire</button>}
+          </div>
+        </div>
+      )}
+      {!hourly && open && ride.kind !== 'delivery' && ride.status !== 'requested' && showStops && (
+        <p className="muted mb12" role="status">Stop {Math.min(ride.stops_done + 1, ride.stops_count)} of {ride.stops_count}</p>
+      )}
+      {!hourly && open && ride.kind === 'ride' && ride.status !== 'in_progress' && (
+        <div className="mb12"><button type="button" className="btn btn-ghost btn-sm" onClick={() => setSheet('stop')} disabled={ride.stops_count >= 8}>Add a stop (+$1.50)</button></div>
+      )}
+
+      <div className="card">
+        <div className="card-title">Trip details</div>
         <div className="ride-route">
           <div className="route-pt"><small>Pickup</small>{ride.pickup_address}</div>
           {ride.stops?.map((s, i) => <div key={i} className="route-pt"><small>Stop {i + 1}</small>{s.address}</div>)}
-          {ride.mode === 'dropoff' && <div className="route-pt dest"><small>Destination</small>{ride.dropoff_address || '—'}</div>}
+          {!hourly && <div className="route-pt dest"><small>Destination</small>{ride.dropoff_address || '-'}</div>}
         </div>
-        {ride.preferences?.length > 0 && (
-          <div className="meta-pills" style={{ margin: '4px 0 10px' }}>
-            {ride.preferences.map((p) => <span key={p} className="pill">{p}</span>)}
-          </div>
-        )}
-        <div className="fare-line total"><span>Fare</span><span>${(ride.final_fare || ride.fare_estimate).toFixed(2)}</span></div>
+        <div className="meta-pills">
+          <span className="pill">{tierLabel(ride.tier)}</span>
+          <span className="pill">{hourly ? `Hire ${ride.duration_hours} h` : `${ride.distance_miles} mi`}</span>
+          {ride.passengers > 0 && <span className="pill">{ride.passengers} passenger{ride.passengers > 1 ? 's' : ''}</span>}
+          <span className="pill">{payLabel(ride.payment_method)}</span>
+          {ride.preferences?.map((p) => <span key={p} className="pill">{prefLabel(p)}</span>)}
+        </div>
+        {ride.notes && <p className="muted small mt8">Note: {ride.notes}</p>}
+        <div className="fare-line total"><span>{ride.final_fare ? 'Fare' : hourly ? 'Maximum fare' : 'Estimated fare'}</span><span>{formatMoney(fare)}</span></div>
+        {hourly && !ride.final_fare && <p className="muted small">Hires are billed for time used, never more than this.</p>}
       </div>
 
-      {/* Actions */}
-      {ride.status === 'completed' ? (
-        ride.payment_status === 'paid' ? (
-          <div className="card center">
-            <CheckIcon style={{ width: 40, height: 40, color: 'var(--accent)' }} />
-            <div className="section-title" style={{ marginTop: 8 }}>Paid · ${(ride.final_fare || ride.fare_estimate).toFixed(2)}</div>
-            <button className="btn btn-primary" style={{ marginTop: 14 }} onClick={onDone}>Book another ride</button>
-          </div>
-        ) : (
-          <button className="btn btn-primary" onClick={pay} disabled={paying}>
-            {paying ? <span className="spinner" /> : `Pay $${(ride.final_fare || ride.fare_estimate).toFixed(2)} · ${PAY_META[ride.payment_method]?.label}`}
-          </button>
-        )
-      ) : (
-        <button className="btn btn-danger" onClick={cancel}>Cancel ride</button>
-      )}
-      <div style={{ height: 20 }} />
+      {ride.kind !== 'ride' && <DeliveryExtras ride={ride} onChange={setRide} toast={toast} />}
 
-      <Modal open={!!payInfo} title="Complete your payment" onClose={() => { setPayInfo(null); if (payInfo?.payment_status === 'paid') onDone(); }}>
-        {payInfo && (
-          <>
-            <div className="card" style={{ background: 'var(--bg-card)' }}>
-              <div className="flex gap8" style={{ alignItems: 'center', marginBottom: 10 }}>
-                <div className="pay-logo" style={{ background: PAY_META[payInfo.method]?.bg }}>{PAY_META[payInfo.method]?.short}</div>
-                <div>
-                  <div className="pay-name">{payInfo.label}</div>
-                  {payInfo.handle && <div className="pay-sub mono">{payInfo.handle}</div>}
-                </div>
-                <div className="tier-price" style={{ marginLeft: 'auto' }}>${payInfo.amount.toFixed(2)}</div>
+      {ride.status === 'completed' && (
+        <div className="card">
+          <div className="center">
+            <CheckIcon style={{ width: 44, height: 44, color: 'var(--accent)' }} />
+            <h2 className="section-title mt8">{ride.kind === 'delivery' ? 'Delivered' : 'Trip complete'}</h2>
+            <p className="muted">Final fare {formatMoney(ride.final_fare)}</p>
+          </div>
+          <div className="divider" />
+          <div className="row-between">
+            <div><div className="pay-name">1. Rate your driver</div>
+              <div className="pay-sub">{ride.my_rating ? `You gave ${ride.my_rating.stars} star${ride.my_rating.stars > 1 ? 's' : ''}${ride.my_rating.tip ? ` and a ${formatMoney(ride.my_rating.tip)} tip` : ''}` : (skipped ? 'Skipped' : 'Stars and an optional tip')}</div></div>
+            {!rated && (
+              <div className="flex gap8">
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setSheet('rate')}>Rate</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSkipped(true)}>Skip</button>
               </div>
-              <p className="muted" style={{ fontSize: '0.88rem' }}>{payInfo.instructions}</p>
-            </div>
-            {payInfo.deeplink && (
-              <a className="btn btn-primary" href={payInfo.deeplink} target="_blank" rel="noreferrer">Open {payInfo.label}</a>
             )}
-            {payInfo.payment_status === 'paid' && (
-              <button className="btn btn-ghost" style={{ marginTop: 10 }} onClick={() => { setPayInfo(null); onDone(); }}>Done</button>
-            )}
-            {payInfo.method === 'stripe' && (
-              <button className="btn btn-dark" style={{ marginTop: 10 }} onClick={() => { toast('Card charged (demo)', 'success'); setPayInfo(null); onDone(); }}>Charge card</button>
-            )}
-          </>
-        )}
-      </Modal>
+            {rated && <CheckIcon style={{ width: 22, height: 22, color: 'var(--accent)' }} />}
+          </div>
+          <div className="divider" />
+          <div className="row-between">
+            <div><div className="pay-name">2. Payment</div>
+              <div className="pay-sub">{paid ? `Paid with ${payLabel(ride.payment_method)}${ride.payment_reference === 'demo' ? ` - ${DEMO_PAY}` : ''}${ride.payment_reference === 'self-reported' ? ' (self-reported)' : ''}` : (rated ? `${payLabel(ride.payment_method)}${demo && ride.payment_method !== 'cash' ? ` - ${DEMO_PAY}` : ''}` : 'Rate or skip first, so a tip is included')}</div></div>
+            {paid ? <CheckIcon style={{ width: 22, height: 22, color: 'var(--accent)' }} />
+              : <button type="button" className="btn btn-primary btn-sm" disabled={!rated} onClick={() => setSheet('pay')}>Pay {formatMoney(fare + Number(ride.tip || 0))}</button>}
+          </div>
+          <button type="button" className="btn btn-ghost mt16" onClick={() => setSheet('receipt')}><ReceiptIcon style={{ width: 18, height: 18 }} /> View receipt</button>
+        </div>
+      )}
+
+      {open && (
+        <div className="col gap8">
+          {canCancel && <button type="button" className="btn btn-danger" onClick={() => setSheet('cancel')}>{ride.status === 'in_progress' ? 'Cancel trip' : 'Cancel request'}</button>}
+          {ride.status !== 'requested' && <button type="button" className="btn btn-ghost" onClick={() => setSheet('report')}>Report a problem</button>}
+        </div>
+      )}
+      {ride.status === 'cancelled' && <button type="button" className="btn btn-ghost mt8" onClick={() => setSheet('receipt')}><ReceiptIcon style={{ width: 18, height: 18 }} /> View receipt</button>}
+      {ride.status === 'completed' && <button type="button" className="btn btn-ghost mt8" onClick={() => setSheet('report')}>Report a problem</button>}
+
+      <ConfirmSheet open={sheet === 'cancel'} onClose={close} onConfirm={cancel} busy={busy === 'cancel'} danger title="Cancel this trip?" confirmLabel="Cancel trip" cancelLabel="Keep my trip">
+        <p>Cancelled trips are not charged in this version.{ride.status === 'accepted' || ride.status === 'arriving' ? ' Your driver will be told.' : ''}</p>
+      </ConfirmSheet>
+      <ExtendSheet ride={ride} open={sheet === 'extend'} onClose={close} onDone={setRide} toast={toast} />
+      <AddStopSheet ride={ride} open={sheet === 'stop'} onClose={close} onDone={setRide} toast={toast} />
+      <EndHireSheet ride={ride} open={sheet === 'end'} onClose={close} onDone={setRide} toast={toast} />
+      <ReportSheet ride={ride} open={sheet === 'report'} onClose={close} onDone={setRide} onCancelled={refresh} toast={toast} />
+      <RatingSheet ride={ride} open={sheet === 'rate'} onClose={close} onRated={refresh} toast={toast} />
+      <PaySheet ride={ride} open={sheet === 'pay'} onClose={close} onPaid={refresh} toast={toast} />
+      <ReceiptSheet rideId={ride.id} open={sheet === 'receipt'} onClose={close} />
     </div>
   );
 }

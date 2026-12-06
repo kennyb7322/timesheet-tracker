@@ -1,0 +1,31 @@
+# RideshareB API tree. Apache 2.4 with mod_rewrite (Hostinger and php:8.3-apache both provide it).
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# Some shared hosts strip the Authorization header: hand it to PHP as an environment variable
+# (the app also reads X-RB-Authorization, which the client sends as well).
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Never run modules, tests or config files directly.
+RewriteRule ^lib/ - [F,L]
+RewriteRule ^tests/ - [F,L]
+RewriteRule ^(?!index\.php$).+\.php$ - [F,L]
+
+# Everything else goes to the front controller; the original URL is kept for routing.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+# Second layer: configuration files are never served.
+<FilesMatch "^config.*\.php$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

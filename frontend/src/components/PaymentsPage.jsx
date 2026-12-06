@@ -1,73 +1,66 @@
 import { useState, useEffect } from 'react';
 import * as api from '../api/client';
 import { useAuth } from '../auth';
-import { PAY_META, PAY_ORDER } from '../payments';
-import { WalletIcon, CheckIcon } from '../icons';
+import { useHealth } from '../health';
+import { PageLoader } from './shared';
+import { PayMethodPicker } from './booking';
+import { payLabel, PAY_META } from '../payments';
+import { WalletIcon } from '../icons';
+import { formatMoney, formatDate, DEMO_COPY } from '../format';
 
-const fmt = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const STATUS = { paid: 'Paid', pending: 'Pending', failed: 'Replaced' };
 
+// Wallet tab: default payment method and payment history. No handles or deeplinks are ever shown here.
 export default function PaymentsPage({ toast }) {
   const { user, patchUser } = useAuth();
-  const [methods, setMethods] = useState([]);
+  const { demo } = useHealth();
+  const [methods, setMethods] = useState(null);
   const [history, setHistory] = useState(null);
-  const [saving, setSaving] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.paymentMethods().then(setMethods).catch(() => {});
+    api.paymentMethods().then(setMethods).catch(() => setMethods([]));
     api.paymentHistory().then(setHistory).catch(() => setHistory([]));
   }, []);
 
   const setDefault = async (m) => {
-    setSaving(m);
+    setSaving(true);
     try {
-      await api.updateMe({ default_payment_method: m });
-      patchUser({ default_payment_method: m });
-      toast(`${PAY_META[m].label} set as default`, 'success');
-    } catch (e) { toast(e.message, 'error'); }
-    finally { setSaving(''); }
+      const u = await api.updateMe({ default_payment_method: m });
+      patchUser(u);
+      toast(`${payLabel(m)} is now your default`, 'success');
+    } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
   };
 
   return (
     <div className="page">
       <h1 className="section-title">Wallet</h1>
-      <p className="section-sub">Pay your way — Cash App, Venmo, PayPal, Zelle, or card.</p>
+      <p className="section-sub">Pay with Cash App, Venmo, PayPal, Zelle, card or cash.</p>
+      {demo && <div className="banner warn" role="status"><span><b>{DEMO_COPY}</b></span></div>}
 
       <div className="card">
         <div className="card-title">Default payment method</div>
-        <div className="pay-grid">
-          {PAY_ORDER.map((m) => {
-            const meta = PAY_META[m];
-            const info = methods.find((x) => x.method === m);
-            const active = user?.default_payment_method === m;
-            return (
-              <button key={m} className={`pay-chip ${active ? 'active' : ''}`} onClick={() => setDefault(m)} disabled={saving === m}>
-                <div className="pay-logo" style={{ background: meta.bg }}>{meta.short}</div>
-                <div style={{ flex: 1 }}>
-                  <div className="pay-name">{meta.label}</div>
-                  <div className="pay-sub">{info?.handle || meta.sub}</div>
-                </div>
-                {active && <CheckIcon style={{ width: 18, height: 18, color: 'var(--accent)' }} />}
-              </button>
-            );
-          })}
-        </div>
+        {!methods ? <PageLoader label="Loading methods" /> : (
+          <PayMethodPicker methods={methods} value={user?.default_payment_method || 'cash'} onChange={setDefault} disabled={saving} />
+        )}
+        <p className="muted small mt8">Cash is always available. Other methods show &quot;Demo - simulated&quot; until the operator turns on real payments.</p>
       </div>
 
       <div className="card">
         <div className="card-title">Payment history</div>
-        {!history ? <div className="center-load"><span className="spinner" /></div>
+        {!history ? <PageLoader label="Loading history" />
           : history.length === 0 ? (
-            <div className="empty" style={{ padding: '24px 0' }}><WalletIcon /><p>No payments yet.</p></div>
+            <div className="empty" style={{ padding: '20px 0' }}><WalletIcon /><p>No payments yet.</p></div>
           ) : history.map((p) => (
-            <div key={p.id} className="row-between" style={{ padding: '11px 0', borderBottom: '1px solid var(--border)' }}>
-              <div className="flex gap8" style={{ alignItems: 'center' }}>
-                <div className="pay-logo" style={{ background: PAY_META[p.method]?.bg, width: 30, height: 30, fontSize: '0.75rem' }}>{PAY_META[p.method]?.short}</div>
+            <div key={p.id} className="row-between" style={{ padding: '10px 0', borderBottom: '1px solid var(--border-soft)' }}>
+              <div className="flex gap8 items-center">
+                <span className="pay-logo" style={{ background: PAY_META[p.method]?.bg, width: 30, height: 30, fontSize: '0.72rem' }} aria-hidden="true">{PAY_META[p.method]?.short}</span>
                 <div>
-                  <div className="pay-name" style={{ fontSize: '0.85rem' }}>Ride #{p.ride_id}</div>
-                  <div className="pay-sub">{fmt(p.created_at)} · {p.status}</div>
+                  <div className="pay-name">Trip #{p.ride_id}</div>
+                  <div className="pay-sub">{formatDate(p.created_at)} - {payLabel(p.method)} - {STATUS[p.status] || p.status}{p.reference === 'demo' ? ' - Demo' : ''}</div>
                 </div>
               </div>
-              <span className="mono" style={{ fontWeight: 800 }}>${p.amount.toFixed(2)}</span>
+              <b className="mono">{formatMoney(p.amount)}</b>
             </div>
           ))}
       </div>

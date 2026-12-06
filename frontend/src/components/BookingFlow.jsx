@@ -1,102 +1,151 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import * as api from '../api/client';
 import { useAuth } from '../auth';
-import MapView from './MapView';
-import { PAY_META, PAY_ORDER } from '../payments';
-import { CarIcon, UsersIcon, CrownIcon, PinIcon, PlusIcon, CheckIcon } from '../icons';
-
-const CENTER = { lat: 37.7749, lng: -122.4194 };
-const BASE_HOURLY = 45; // representative platform rate used for hourly quotes
-
-// A deliberately wide set of ride preferences riders can opt into.
-const PREFERENCES = [
-  'Quiet ride', 'Happy to chat', 'Play music', 'Eating & drinks OK', 'Smoking OK',
-  'Pets welcome', 'Extra luggage', 'Help with bags', 'A/C on', 'Child seat',
-  'Wheelchair accessible', 'Phone calls OK',
-];
+import { useHealth } from '../health';
+import { MapView, Segmented, Stepper, Toggle, Field, FareBreakdown, Spinner } from './shared';
+import {
+  PlaceField, StopsEditor, SchedulePicker, DistanceField, PreferenceChips, PayMethodPicker, FindCar,
+  useQuoteSet, validateSchedule, scheduleToIso,
+} from './booking';
+import { DEFAULT_CENTER } from '../places';
+import { loadPrefs, savePrefs } from '../prefs';
+import { formatMoney, DEMO_COPY } from '../format';
+import { CarIcon, UsersIcon, CrownIcon, PinIcon } from '../icons';
 
 const TIERS = [
-  { key: 'standard', name: 'UCS Standard', desc: 'Everyday rides · up to 4', Icon: CarIcon },
-  { key: 'xl', name: 'UCS XL', desc: 'Extra seats · up to 6', Icon: UsersIcon },
-  { key: 'lux', name: 'UCS Lux', desc: 'Premium cars · up to 4', Icon: CrownIcon },
+  { key: 'standard', name: 'Standard', desc: 'Everyday rides, up to 3 passengers', cap: 3, Icon: CarIcon },
+  { key: 'xl', name: 'XL', desc: 'Extra room, up to 5 passengers', cap: 5, Icon: UsersIcon },
+  { key: 'lux', name: 'Lux', desc: 'Premium cars, up to 3 passengers', cap: 3, Icon: CrownIcon },
 ];
+const EMPTY = { address: '', lat: null, lng: null };
 
 export default function BookingFlow({ onBooked, toast }) {
   const { user } = useAuth();
+  const { demo } = useHealth();
   const [mode, setMode] = useState('dropoff');
-  const [tier, setTier] = useState('standard');
-  const [pickup, setPickup] = useState('Current location');
-  const [dropoff, setDropoff] = useState('');
+  const [pickup, setPickup] = useState(EMPTY);
+  const [dropoff, setDropoff] = useState(EMPTY);
+  const [stops, setStops] = useState([]);
   const [miles, setMiles] = useState(4.5);
   const [hours, setHours] = useState(2);
-  const [stops, setStops] = useState([]);
+  const [when, setWhen] = useState('');
+  const [tier, setTier] = useState('standard');
+  const [preferred, setPreferred] = useState(null);
   const [passengers, setPassengers] = useState(1);
-  const [prefs, setPrefs] = useState([]);
-  const [payMethod, setPayMethod] = useState(user?.default_payment_method || 'stripe');
+  const [prefs, setPrefsState] = useState(() => loadPrefs('ride'));
   const [notes, setNotes] = useState('');
-
-  const togglePref = (p) => setPrefs((cur) => cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]);
-
+  const [consent, setConsent] = useState(false);
+  const [sharePhone, setSharePhone] = useState(true);
+  const [contact, setContact] = useState({ name: '', phone: '' });
+  const [payChoice, setPayChoice] = useState(null);
+  const [methods, setMethods] = useState(null);
   const [drivers, setDrivers] = useState([]);
-  const [tierPrices, setTierPrices] = useState({});
-  const [fare, setFare] = useState(null);
+  const [driversLoaded, setDriversLoaded] = useState(false);
+  const [recent, setRecent] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
-  // Live nearby drivers
+  const setPrefs = (list) => { setPrefsState(list); savePrefs(list); };
+  const hourly = mode === 'hourly';
+  const filledStops = stops.filter((s) => s.address.trim());
+  const pickupKnown = pickup.lat != null;
+  const byCoords = !hourly && pickupKnown && dropoff.lat != null;
+  const cap = TIERS.find((t) => t.key === tier).cap;
+  const pax = Math.min(passengers, cap);
+
+  // Payment methods and recent addresses, once.
   useEffect(() => {
-    api.nearbyDrivers(CENTER.lat, CENTER.lng).then(setDrivers).catch(() => {});
+    api.paymentMethods().then(setMethods).catch(() => setMethods([]));
+    api.myRides({ limit: 40 }).then((rides) => {
+      const seen = [];
+      rides.forEach((r) => [r.pickup_address, r.dropoff_address].forEach((a) => {
+        if (a && !seen.includes(a) && seen.length < 5) seen.push(a);
+      }));
+      setRecent(seen);
+    }).catch(() => {});
   }, []);
 
-  // Quote all three tiers so the picker shows live prices
-  const refreshQuotes = useCallback(async () => {
-    const validStops = stops.filter((s) => s.trim()).length;
-    const results = {};
-    await Promise.all(TIERS.map(async (t) => {
-      try {
-        const q = await api.quote({
-          mode, tier: t.key, distance_miles: miles,
-          duration_hours: hours, stops: validStops, hourly_rate: BASE_HOURLY,
-        });
-        results[t.key] = q.total;
-      } catch { /* ignore */ }
-    }));
-    setTierPrices(results);
-  }, [mode, miles, hours, stops]);
+  const methodList = useMemo(() => methods || [], [methods]);
+  const defaultPay = useMemo(() => {
+    const d = user?.default_payment_method;
+    const info = methodList.find((m) => m.method === d);
+    return info && info.selectable ? d : 'cash';
+  }, [user, methodList]);
+  const payMethod = payChoice || defaultPay;
 
-  useEffect(() => { refreshQuotes(); }, [refreshQuotes]);
-
-  // Detailed fare for the chosen tier
+  // Nearby cars around the pickup (or the default centre), refreshed while the tab is visible.
+  const qLat = pickupKnown ? pickup.lat : DEFAULT_CENTER.lat;
+  const qLng = pickupKnown ? pickup.lng : DEFAULT_CENTER.lng;
   useEffect(() => {
-    const validStops = stops.filter((s) => s.trim()).length;
-    api.quote({ mode, tier, distance_miles: miles, duration_hours: hours, stops: validStops, hourly_rate: BASE_HOURLY })
-      .then(setFare).catch(() => {});
-  }, [mode, tier, miles, hours, stops]);
+    let alive = true;
+    const load = () => {
+      if (document.hidden) return;
+      api.nearbyDrivers(qLat, qLng)
+        .then((list) => { if (alive) { setDrivers(list.filter((d) => d.vehicle?.tier !== 'cargo')); setDriversLoaded(true); } })
+        .catch(() => { if (alive) setDriversLoaded(true); });
+    };
+    load();
+    const t = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(t); };
+  }, [qLat, qLng]);
 
-  const filteredDrivers = drivers.filter((d) => !tier || (d.vehicle && d.vehicle.tier === tier) || tier === 'standard');
+  const pickDriver = (d) => {
+    setPreferred(d);
+    if (d?.vehicle?.tier) setTier(d.vehicle.tier);
+  };
 
-  const addStop = () => setStops((s) => [...s, '']);
-  const setStop = (i, v) => setStops((s) => s.map((x, j) => (j === i ? v : x)));
-  const removeStop = (i) => setStops((s) => s.filter((_, j) => j !== i));
+  // Live prices for every tier (the chosen driver's tier carries preferred_driver_id).
+  const distanceOk = hourly || byCoords || (Number(miles) >= 0.5 && Number(miles) <= 500);
+  const payloads = useMemo(() => {
+    const base = { kind: 'ride', mode, stops: filledStops.length };
+    if (hourly) base.duration_hours = hours;
+    else if (byCoords) Object.assign(base, { pickup_lat: pickup.lat, pickup_lng: pickup.lng, dropoff_lat: dropoff.lat, dropoff_lng: dropoff.lng });
+    else base.distance_miles = Number(miles);
+    const out = {};
+    TIERS.forEach((t) => {
+      if (preferred && t.key !== preferred.vehicle?.tier) return;
+      out[t.key] = { ...base, tier: t.key, ...(preferred ? { preferred_driver_id: preferred.id } : {}) };
+    });
+    return out;
+  }, [mode, hourly, hours, byCoords, pickup.lat, pickup.lng, dropoff.lat, dropoff.lng, miles, filledStops.length, preferred]);
+  const results = useQuoteSet(payloads, distanceOk);
+  const current = results[tier];
+  const quote = current?.quote || null;
+  const quoteError = current?.error || '';
 
-  const canSubmit = pickup.trim() && (mode === 'hourly' || dropoff.trim());
+  const scheduleError = when ? validateSchedule(when) : '';
+  const problems = [];
+  if (!pickup.address.trim()) problems.push('Add a pickup address.');
+  if (!hourly && !dropoff.address.trim()) problems.push('Add a destination.');
+  if (!distanceOk) problems.push('Enter an estimated distance between 0.5 and 500 miles.');
+  if (scheduleError) problems.push(scheduleError);
+  if (!consent) problems.push('Please confirm the consent line to continue.');
+  if (quoteError) problems.push(quoteError);
+  if (!quote && !quoteError && distanceOk) problems.push('Working out your price...');
 
   const submit = async () => {
-    if (!canSubmit) { toast('Add a pickup and destination', 'error'); return; }
+    if (problems.length) { toast(problems[0], 'error'); return; }
     setSubmitting(true);
     try {
-      const ride = await api.createRide({
-        mode, tier,
-        pickup_address: pickup.trim(),
-        pickup_lat: CENTER.lat, pickup_lng: CENTER.lng,
-        dropoff_address: mode === 'dropoff' ? dropoff.trim() : '',
-        distance_miles: mode === 'dropoff' ? miles : 0,
-        duration_hours: mode === 'hourly' ? hours : 0,
-        stops: stops.filter((s) => s.trim()).map((address) => ({ address })),
-        preferences: prefs,
-        passengers, notes: notes.trim(),
-        payment_method: payMethod,
-      });
-      toast('Ride requested — finding your driver!', 'success');
+      const body = {
+        kind: 'ride', mode, tier,
+        pickup_address: pickup.address.trim(),
+        stops: filledStops.map((s) => ({ address: s.address.trim(), ...(s.lat != null ? { lat: s.lat, lng: s.lng } : {}) })),
+        preferences: prefs, passengers: pax, notes: notes.trim(),
+        payment_method: payMethod, consent: true, share_phone: sharePhone,
+        scheduled_time: when ? scheduleToIso(when) : '',
+      };
+      if (pickupKnown) Object.assign(body, { pickup_lat: pickup.lat, pickup_lng: pickup.lng });
+      if (hourly) body.duration_hours = hours;
+      else {
+        body.dropoff_address = dropoff.address.trim();
+        if (dropoff.lat != null) Object.assign(body, { dropoff_lat: dropoff.lat, dropoff_lng: dropoff.lng });
+        if (!byCoords) body.distance_miles = Number(miles);
+      }
+      if (contact.name.trim()) body.share_contact_name = contact.name.trim();
+      if (contact.phone.trim()) body.share_contact_phone = contact.phone.trim();
+      if (preferred) body.preferred_driver_id = preferred.id;
+      const ride = await api.createRide(body);
+      toast(when ? 'Trip scheduled. We will look for a driver.' : 'Ride requested. Finding your driver...', 'success');
       onBooked(ride);
     } catch (e) {
       toast(e.message, 'error');
@@ -105,172 +154,129 @@ export default function BookingFlow({ onBooked, toast }) {
     }
   };
 
+  const mapDropoff = !hourly && dropoff.address.trim() ? { lat: dropoff.lat, lng: dropoff.lng } : null;
+  const mapStops = filledStops.map((s) => ({ lat: s.lat, lng: s.lng }));
+
   return (
-    <div className="page">
-      <h1 className="section-title">Where to, {user?.name?.split(' ')[0]}?</h1>
-      <p className="section-sub">Book a single trip or hire a driver by the hour for multiple stops.</p>
+    <div>
+      <MapView center={DEFAULT_CENTER} pickup={pickupKnown ? pickup : undefined} dropoff={mapDropoff} stops={mapStops}
+        drivers={drivers} selectedDriverId={preferred?.id} badge={`${drivers.length} car${drivers.length === 1 ? '' : 's'} nearby`} />
 
-      <MapView center={CENTER} drivers={filteredDrivers} pickupLabel="You"
-        badge={`${filteredDrivers.length} driver${filteredDrivers.length === 1 ? '' : 's'} nearby`} />
+      <div className="mt16" />
+      <Segmented label="Trip type" value={mode} onChange={setMode}
+        options={[{ value: 'dropoff', label: 'Single trip' }, { value: 'hourly', label: 'Hire by the hour' }]} />
 
-      <div style={{ height: 16 }} />
-
-      <div className="mode-toggle">
-        <button className={mode === 'dropoff' ? 'active' : ''} onClick={() => setMode('dropoff')}>Single trip</button>
-        <button className={mode === 'hourly' ? 'active' : ''} onClick={() => setMode('hourly')}>Hire by time</button>
+      <div className="card">
+        <div className="card-title">Where</div>
+        <PlaceField label="Pickup" value={pickup} onChange={setPickup} placeholder="Street address or pick a place" recent={recent} locate
+          hint="Type an address, pick a place, or use your location." />
+        {!hourly && (
+          <PlaceField label="Destination" value={dropoff} onChange={setDropoff} placeholder="Where are you going?" recent={recent}
+            hint="Pick two places from the list and the distance is worked out for you." />
+        )}
+        {!hourly && <DistanceField coordinates={byCoords} serverMiles={quote?.distance_source === 'coordinates' ? quote.distance_miles : null} miles={miles} onMiles={setMiles} />}
+        <div className="label">{hourly ? 'Stops during your hire' : 'Stops on the way'} (+$1.50 each, up to 8)</div>
+        <StopsEditor stops={stops} onChange={setStops} recent={recent} />
       </div>
 
-      {/* Locations */}
       <div className="card">
-        <div className="field">
-          <label>Pickup</label>
-          <input className="input" value={pickup} onChange={(e) => setPickup(e.target.value)} placeholder="Pickup address" />
-        </div>
-
-        {mode === 'dropoff' ? (
-          <>
-            <div className="field">
-              <label>Destination</label>
-              <input className="input" value={dropoff} onChange={(e) => setDropoff(e.target.value)} placeholder="Where are you going?" />
-            </div>
-            <div className="field" style={{ marginBottom: 0 }}>
-              <label>Estimated distance: <b className="mono">{miles} mi</b></label>
-              <input type="range" min="1" max="40" step="0.5" value={miles}
-                onChange={(e) => setMiles(parseFloat(e.target.value))} style={{ width: '100%', accentColor: 'var(--accent)' }} />
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="field">
-              <label>How long do you need the driver?</label>
-              <div className="stepper">
-                <button onClick={() => setHours((h) => Math.max(1, h - 1))}>−</button>
-                <div className="val">{hours}<small>hour{hours > 1 ? 's' : ''}</small></div>
-                <button onClick={() => setHours((h) => Math.min(12, h + 1))}>+</button>
-              </div>
-            </div>
-            <div className="field" style={{ marginBottom: stops.length ? 12 : 0 }}>
-              <label>Stops along the way (optional)</label>
-              {stops.map((s, i) => (
-                <div key={i} className="flex gap8" style={{ marginBottom: 8 }}>
-                  <input className="input" value={s} onChange={(e) => setStop(i, e.target.value)} placeholder={`Stop ${i + 1}`} />
-                  <button className="icon-btn" onClick={() => removeStop(i)} aria-label="Remove">✕</button>
-                </div>
-              ))}
-              <button className="btn-sm btn-ghost" onClick={addStop}>
-                <PlusIcon style={{ width: 14, height: 14, marginRight: 4 }} /> Add stop
-              </button>
-            </div>
-          </>
+        <div className="card-title">When</div>
+        <SchedulePicker value={when} onChange={setWhen} />
+        {hourly && (
+          <div className="field" style={{ marginTop: 6 }}>
+            <div className="label">How long do you need the driver?</div>
+            <Stepper label="hire hours" value={hours} onChange={setHours} min={1} max={24} step={0.5} unit={hours === 1 ? 'hour' : 'hours'} />
+            <p className="muted small mt8">
+              You pay for the time used, rounded up to the next half hour (minimum 1 hour), never more than the hours you book. Add hours or stops later.
+            </p>
+          </div>
         )}
       </div>
 
-      {/* Tier picker */}
+      <div className="card">
+        <div className="card-title">Find a car (optional)</div>
+        <FindCar drivers={drivers} loading={!driversLoaded} selectedId={preferred?.id} onSelect={pickDriver} hourly={hourly} demo={demo} />
+      </div>
+
       <div className="card">
         <div className="card-title">Choose your ride</div>
         <div className="tier-row">
-          {TIERS.map(({ key, name, desc, Icon }) => (
-            <button key={key} className={`tier-opt ${tier === key ? 'active' : ''}`} onClick={() => setTier(key)}>
-              <div className="tier-ico"><Icon /></div>
-              <div>
-                <div className="tier-name">{name}</div>
-                <div className="tier-desc">{desc}</div>
-              </div>
-              <div className="tier-price">
-                {tierPrices[key] != null ? `$${tierPrices[key].toFixed(2)}` : '—'}
-                <small>{mode === 'hourly' ? `${hours}h total` : 'est.'}</small>
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Passengers */}
-      <div className="card">
-        <div className="row-between">
-          <div>
-            <div className="pay-name">Passengers</div>
-            <div className="pay-sub">How many riders?</div>
-          </div>
-          <div className="stepper">
-            <button onClick={() => setPassengers((p) => Math.max(1, p - 1))}>−</button>
-            <div className="val" style={{ minWidth: 40, fontSize: '1.3rem' }}>{passengers}</div>
-            <button onClick={() => setPassengers((p) => Math.min(7, p + 1))}>+</button>
-          </div>
-        </div>
-      </div>
-
-      {/* Ride preferences */}
-      <div className="card">
-        <div className="card-title">Ride preferences</div>
-        <p className="muted" style={{ fontSize: '0.82rem', marginTop: -6, marginBottom: 12 }}>
-          Tap any that apply — your driver sees these before pickup.
-        </p>
-        <div className="choice-grid">
-          {PREFERENCES.map((p) => (
-            <button key={p} className={`choice ${prefs.includes(p) ? 'active' : ''}`} onClick={() => togglePref(p)}>
-              {prefs.includes(p) && <CheckIcon className="tick" />} {p}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Payment */}
-      <div className="card">
-        <div className="card-title">Payment method</div>
-        <div className="pay-grid">
-          {PAY_ORDER.map((m) => {
-            const meta = PAY_META[m];
+          {TIERS.map(({ key, name, desc, Icon }) => {
+            const r = results[key];
+            const locked = !!preferred && preferred.vehicle?.tier !== key;
             return (
-              <button key={m} className={`pay-chip ${payMethod === m ? 'active' : ''}`} onClick={() => setPayMethod(m)}>
-                <div className="pay-logo" style={{ background: meta.bg }}>{meta.short}</div>
-                <div>
-                  <div className="pay-name">{meta.label}</div>
-                  <div className="pay-sub">{meta.sub}</div>
-                </div>
+              <button key={key} type="button" className="tier-opt" aria-pressed={tier === key} disabled={locked} onClick={() => setTier(key)}>
+                <span className="tier-ico"><Icon /></span>
+                <span><span className="tier-name">{name}</span><br /><span className="tier-desc">{locked ? 'Set by your chosen car' : desc}</span></span>
+                <span className="tier-price">
+                  {r?.quote ? formatMoney(r.quote.total) : (r?.error ? 'n/a' : '...')}
+                  <small>{hourly ? `max, ${hours} h` : 'estimate'}</small>
+                </span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Notes */}
       <div className="card">
-        <div className="field" style={{ marginBottom: 0 }}>
-          <label>Notes for driver (optional)</label>
-          <textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Gate code, luggage, accessibility…" />
+        <div className="row-between">
+          <div><div className="pay-name">Passengers</div><div className="pay-sub">Up to {cap} for {TIERS.find((t) => t.key === tier).name}</div></div>
+          <Stepper label="passengers" value={pax} onChange={setPassengers} min={1} max={cap} />
         </div>
       </div>
 
-      {/* Fare summary */}
-      {fare && (
-        <div className="card">
-          <div className="card-title">Fare estimate</div>
-          {mode === 'hourly' ? (
-            <>
-              <div className="fare-line"><span>{fare.hours}h × ${fare.hourly_rate?.toFixed(2)}/hr</span><span>${fare.time_charge?.toFixed(2)}</span></div>
-              {fare.stop_charge > 0 && <div className="fare-line"><span>Extra stops</span><span>${fare.stop_charge?.toFixed(2)}</span></div>}
-              <div className="fare-line"><span>Booking fee</span><span>${fare.booking_fee?.toFixed(2)}</span></div>
-            </>
-          ) : (
-            <>
-              <div className="fare-line"><span>Base fare</span><span>${fare.base?.toFixed(2)}</span></div>
-              <div className="fare-line"><span>Distance ({fare.distance_miles} mi)</span><span>${fare.distance_charge?.toFixed(2)}</span></div>
-              <div className="fare-line"><span>Time (~{fare.est_minutes} min)</span><span>${fare.time_charge?.toFixed(2)}</span></div>
-              <div className="fare-line"><span>Booking fee</span><span>${fare.booking_fee?.toFixed(2)}</span></div>
-            </>
-          )}
-          <div className="fare-line total"><span>Total</span><span>${fare.total?.toFixed(2)}</span></div>
-        </div>
-      )}
+      <div className="card">
+        <div className="card-title">Ride preferences</div>
+        <PreferenceChips kind="ride" selected={prefs} onChange={setPrefs} />
+        <div className="mt12" />
+        <Field as="textarea" label="Notes for your driver (optional)" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)}
+          placeholder="Gate code, where to meet, anything helpful" hint={`${notes.length}/300`} />
+      </div>
 
-      <button className="btn btn-primary" onClick={submit} disabled={submitting || !canSubmit}>
-        {submitting ? <span className="spinner" /> : (
-          <><PinIcon style={{ width: 18, height: 18 }} />
-            {mode === 'hourly' ? `Hire driver · $${fare?.total?.toFixed(2) ?? ''}` : `Request ride · $${fare?.total?.toFixed(2) ?? ''}`}</>
+      <div className="card">
+        <div className="card-title">Sharing and consent</div>
+        <label className="check-row">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          <span>
+            <b>I agree to share my trip status with my driver.</b><br />
+            <span className="muted small">Your driver sees your trip status and, if you allow it, your phone number while the trip is live.</span>
+          </span>
+        </label>
+        <Toggle checked={sharePhone} onChange={setSharePhone} label="Share my phone with my driver" hint="Only while the trip is live." />
+        <div className="divider" />
+        <div className="label">Trusted contact (optional)</div>
+        <Field label="Contact name" value={contact.name} maxLength={60} onChange={(e) => setContact((c) => ({ ...c, name: e.target.value }))} autoComplete="off" />
+        <Field label="Contact phone" type="tel" value={contact.phone} maxLength={24} onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))} autoComplete="off"
+          hint="Your driver can see this while the trip is live. We never contact them; share your tracking link yourself." />
+      </div>
+
+      <div className="card">
+        <div className="card-title">Payment method</div>
+        <PayMethodPicker methods={methodList} value={payMethod} onChange={setPayChoice} />
+        {demo && <p className="demo-note mt8"><b>Demo - no money moves.</b> Non-cash methods are simulated.</p>}
+      </div>
+
+      <div className="card">
+        <div className="card-title">Review</div>
+        {quote ? (
+          <FareBreakdown lines={quote.lines} total={quote.total} label={hourly ? 'Maximum total' : 'Estimated total'}
+            note={hourly ? 'The most this hire can cost. You are billed for time used.' : 'Estimated fare. The price shown is the price billed.'} />
+        ) : (
+          <p className="muted">{quoteError || 'Add your trip details to see the price.'}</p>
         )}
-      </button>
-      <div style={{ height: 20 }} />
+        {demo && <p className="demo-note mt8"><b>{DEMO_COPY}</b></p>}
+      </div>
+
+      <div className="sticky-bar">
+        <div className="row-between">
+          <span className="muted">{hourly ? 'Maximum' : 'Estimate'}</span>
+          <b className="mono" style={{ fontSize: '1.3rem' }}>{quote ? formatMoney(quote.total) : '--'}</b>
+        </div>
+        {problems.length > 0 && <p className="small" style={{ color: 'var(--gold)', marginBottom: 8 }} role="status">{problems[0]}</p>}
+        <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting || problems.length > 0}>
+          {submitting ? <Spinner label="Requesting" /> : (<><PinIcon style={{ width: 18, height: 18 }} />{when ? 'Schedule ' : 'Request '}{hourly ? 'hire' : 'ride'}</>)}
+        </button>
+      </div>
     </div>
   );
 }
