@@ -17,6 +17,7 @@ const rideBody = (extra = {}) => ({
 
   const D = await T.openPage({ ns: 'driver', token: driverU.token, geolocation: { latitude: 37.79, longitude: -122.41 } });
   const dp = D.page;
+  const tab = (name) => dp.locator('.bottom-nav').getByRole('button', { name, exact: true });
   const beats = [];
   dp.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/drivers/online')) beats.push(r.postData()); });
   await dp.goto(`${T.BASE}/?as=driver`);
@@ -33,7 +34,7 @@ const rideBody = (extra = {}) => ({
   await T.a11y(dp, 'driver offline');
 
   step('Driver: vehicles in Account (add a cargo van and a car)');
-  await dp.getByRole('button', { name: 'Account' }).click();
+  await tab('Account').click();
   await dp.getByText('Your vehicles').waitFor();
   ok(await dp.getByTestId('vehicle-row').count() === 1, 'the demo account starts with one vehicle');
   const addVehicle = async (make, model, plate, tierLabel) => {
@@ -51,7 +52,7 @@ const rideBody = (extra = {}) => ({
   ok((await dp.getByTestId('vehicle-row').filter({ hasText: 'Ford' }).innerText()).includes('Cargo van'), 'the cargo van shows its type');
   await T.a11y(dp, 'driver account (vehicles)');
   await shot(dp, 'driver-vehicles');
-  await dp.getByRole('button', { name: 'Drive' }).click();
+  await tab('Drive').click();
 
   step('Driver: go online (heartbeat) and see request badges');
   await dp.getByRole('switch').click();
@@ -111,13 +112,13 @@ const rideBody = (extra = {}) => ({
   const pub = await api(`/track/${track}`);
   ok(pub.status === 200 && pub.data.flagged === true && /issue reported/i.test(pub.data.eta_text), 'the public tracking data says "Delivery issue reported"');
   // In-use vehicle cannot be removed (server message shown as is).
-  await dp.getByRole('button', { name: 'Account' }).click();
+  await tab('Account').click();
   await dp.getByRole('button', { name: /Remove Toyota Prius/ }).click();
   await dp.getByRole('button', { name: 'Remove vehicle', exact: true }).click();
   await dp.getByText(/in use by an active job/i).first().waitFor();
   ok(true, 'a vehicle used by a live job cannot be removed (server message shown)');
   await dp.keyboard.press('Escape');
-  await dp.getByRole('button', { name: 'Drive' }).click();
+  await tab('Drive').click();
   await dp.getByRole('button', { name: 'Release this job' }).click();
   await dp.getByRole('button', { name: 'Release job' }).click();
   await dp.getByRole('switch').waitFor();
@@ -141,7 +142,7 @@ const rideBody = (extra = {}) => ({
   await dp.getByText(/Upcoming \(1\)/).waitFor();
 
   step('Driver: earnings by kind (cash is shown as unverified)');
-  await dp.getByRole('button', { name: 'Earnings' }).click();
+  await tab('Earnings').click();
   await dp.getByText('Take-home').first().waitFor();
   await dp.getByTestId('kind-freight').waitFor();
   ok((await dp.getByTestId('kind-freight').innerText()) === '1', 'jobs by kind: 1 freight job');
@@ -152,7 +153,7 @@ const rideBody = (extra = {}) => ({
   await shot(dp, 'driver-earnings');
 
   step('Driver: fuel log add, summary, net after fuel, delete');
-  await dp.getByRole('button', { name: 'Fuel' }).click();
+  await tab('Fuel').click();
   await dp.getByText('Add a fill-up').waitFor();
   await dp.getByLabel('Gallons').fill('10');
   await dp.getByLabel('Price per gallon').fill('3.5');
@@ -175,7 +176,7 @@ const rideBody = (extra = {}) => ({
   ok((await dp.getByTestId('fuel-spend').innerText()) === '$0.00', 'deleting the log resets the spend');
 
   step('Driver: going offline hides requests');
-  await dp.getByRole('button', { name: 'Drive' }).click();
+  await tab('Drive').click();
   await dp.getByRole('switch').click();
   await dp.getByText("You're offline").waitFor();
   ok(await dp.locator('article', { hasText: 'Accept' }).count() === 0, 'no request cards while offline');
