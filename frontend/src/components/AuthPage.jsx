@@ -66,7 +66,7 @@ export default function AuthPage() {
         <Segmented label="Account" value={mode} onChange={(m) => { setMode(m); setErr(''); }}
           options={[{ value: 'login', label: 'Log in' }, { value: 'signup', label: 'Sign up' }]} />
 
-        <form onSubmit={submit} noValidate={false}>
+        <form onSubmit={submit}>
           {mode === 'signup' && (
             <>
               <div className="label" id="role-label">I want to</div>

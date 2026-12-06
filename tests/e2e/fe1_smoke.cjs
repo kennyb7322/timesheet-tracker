@@ -115,6 +115,7 @@ async function hOverflow(page) {
   ok(true, 'distance computed from the two map points (15.1 mi)');
   await page.waitForSelector('text=$38.49');
   ok(true, 'standard price matches the worked vector ($38.49)');
+  if (SHOTS) { fs.mkdirSync(SHOT_DIR, { recursive: true }); await page.evaluate(() => document.getElementById('main').scrollTo(0, 0)); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-booking-390x844.png') }); }
   // find a car
   await page.getByRole('button', { name: /Priya N/ }).click();
   ok(await page.locator('.tier-opt[aria-pressed="true"]').first().innerText().then((t) => /XL/.test(t)), 'choosing a car locks the tier to its vehicle (XL)');
@@ -151,7 +152,6 @@ async function hOverflow(page) {
   const unl = await unlabelled(page);
   ok(unl.length === 0, `booking inputs labelled and >= 16px ${JSON.stringify(unl)}`);
   ok(await hOverflow(page) <= 0, 'no horizontal overflow at 390');
-  if (SHOTS) { fs.mkdirSync(SHOT_DIR, { recursive: true }); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-booking-390x844.png') }); }
   await page.getByRole('button', { name: /Request ride/ }).click();
   await page.waitForSelector('text=Looking for a driver');
   ok(true, 'ride requested, tracking view opens');
@@ -168,6 +168,7 @@ async function hOverflow(page) {
   await page.getByRole('button', { name: 'Submit' }).click();
   await page.waitForSelector('text=You gave 4 stars');
   ok(true, 'rating with tip recorded');
+  if (SHOTS) { await page.getByRole('heading', { name: 'Trip complete' }).scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-trip-complete-390x844.png') }); }
   await page.getByRole('button', { name: /^Pay \$/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: /^Pay \$/ }).click();
   await page.waitForSelector('text=Demo - no money moves');
@@ -176,7 +177,6 @@ async function hOverflow(page) {
   await page.getByRole('button', { name: 'View receipt' }).click();
   await page.waitForSelector('text=RB-0000');
   ok(true, 'receipt opens');
-  if (SHOTS) await page.screenshot({ path: path.join(SHOT_DIR, 'rider-receipt-390x844.png') });
   await page.keyboard.press('Escape');
   // Escape closes the sheet and returns focus
   ok(await page.getByRole('dialog').count() === 0, 'Escape closes the sheet');
@@ -233,6 +233,7 @@ async function hOverflow(page) {
   await page.goto(BASE + '/');
   await page.getByRole('button', { name: 'Demo as rider' }).click();
   await page.waitForSelector('text=Where to, Demo?');
+  await page.getByRole('button', { name: /Switch to light theme/ }).click();
   const box = await page.locator('.frame').boundingBox();
   ok(box.width >= 425 && box.width <= 435 && box.x > 300, `app is a centred phone-width frame (${Math.round(box.width)}px at x=${Math.round(box.x)})`);
   await page.getByRole('button', { name: 'Pick pickup from places' }).click();
@@ -243,7 +244,7 @@ async function hOverflow(page) {
   await page.waitForSelector('button:has-text("Request ride"):not([disabled])');
   await page.getByRole('button', { name: /Request ride/ }).click();
   await page.waitForSelector('text=Looking for a driver');
-  if (SHOTS) await page.screenshot({ path: path.join(SHOT_DIR, 'desktop-tracking-1280x800.png') });
+  if (SHOTS) await page.screenshot({ path: path.join(SHOT_DIR, 'desktop-tracking-1280x800-light.png') });
   const token = await page.evaluate(async () => {
     const t = localStorage.getItem('rb_token');
     const res = await fetch('/api/rides', { headers: { Authorization: `Bearer ${t}` } });

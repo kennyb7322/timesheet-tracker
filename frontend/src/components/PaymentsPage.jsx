@@ -60,7 +60,7 @@ export default function PaymentsPage({ toast }) {
                   <div className="pay-sub">{formatDate(p.created_at)} - {payLabel(p.method)} - {STATUS[p.status] || p.status}{p.reference === 'demo' ? ' - Demo' : ''}</div>
                 </div>
               </div>
-              <b className="mono">{formatMoney(p.amount)}</b>
+              <b className="money">{formatMoney(p.amount)}</b>
             </div>
           ))}
       </div>

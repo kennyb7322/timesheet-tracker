@@ -24,7 +24,8 @@ export default function PaySheet({ ride, open, onClose, onPaid, toast }) {
     setChanging(false);
     setMethod(ride.payment_method);
     api.paymentMethods().then(setMethods).catch(() => setMethods([]));
-  }, [open, ride.payment_method]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const start = async () => {
     setBusy(true);
@@ -53,7 +54,7 @@ export default function PaySheet({ ride, open, onClose, onPaid, toast }) {
       {!result && (
         <>
           <div className="card">
-            <div className="row-between"><span className="muted">Amount</span><b className="mono" style={{ fontSize: '1.4rem' }}>{formatMoney(amount)}</b></div>
+            <div className="row-between"><span className="muted">Amount</span><b className="money" style={{ fontSize: '1.4rem' }}>{formatMoney(amount)}</b></div>
             <div className="row-between mt8">
               <span className="flex gap8 items-center">
                 <span className="pay-logo" style={{ background: PAY_META[method]?.bg }} aria-hidden="true">{PAY_META[method]?.short}</span>
@@ -83,7 +84,7 @@ export default function PaySheet({ ride, open, onClose, onPaid, toast }) {
       {live && (
         <>
           <div className="card">
-            <div className="row-between"><b>{result.label}</b><b className="mono">{formatMoney(result.amount)}</b></div>
+            <div className="row-between"><b>{result.label}</b><b className="money">{formatMoney(result.amount)}</b></div>
             {result.handle && <p className="mono mt8" style={{ fontSize: '1.1rem', overflowWrap: 'anywhere' }}>{result.handle}</p>}
             <p className="muted mt8">{result.instructions}</p>
           </div>

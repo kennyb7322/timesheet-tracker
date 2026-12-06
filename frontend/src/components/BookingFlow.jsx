@@ -268,14 +268,13 @@ export default function BookingFlow({ onBooked, toast }) {
       </div>
 
       <div className="sticky-bar">
-        <div className="row-between">
-          <span className="muted">{hourly ? 'Maximum' : 'Estimate'}</span>
-          <b className="mono" style={{ fontSize: '1.3rem' }}>{quote ? formatMoney(quote.total) : '--'}</b>
+        <div className="bar-row">
+          <div className="bar-total">{hourly ? 'Maximum' : 'Estimate'}<b className="money">{quote ? formatMoney(quote.total) : '--'}</b></div>
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting || problems.length > 0}>
+            {submitting ? <Spinner label="Requesting" /> : (<><PinIcon style={{ width: 18, height: 18 }} />{when ? 'Schedule ' : 'Request '}{hourly ? 'hire' : 'ride'}</>)}
+          </button>
         </div>
-        {problems.length > 0 && <p className="small" style={{ color: 'var(--gold)', marginBottom: 8 }} role="status">{problems[0]}</p>}
-        <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting || problems.length > 0}>
-          {submitting ? <Spinner label="Requesting" /> : (<><PinIcon style={{ width: 18, height: 18 }} />{when ? 'Schedule ' : 'Request '}{hourly ? 'hire' : 'ride'}</>)}
-        </button>
+        {problems.length > 0 && <p className="bar-hint" role="status">{problems[0]}</p>}
       </div>
     </div>
   );

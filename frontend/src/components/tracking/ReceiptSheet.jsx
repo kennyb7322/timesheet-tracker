@@ -29,7 +29,7 @@ export default function ReceiptSheet({ rideId, open, onClose }) {
           <FareBreakdown lines={data.lines} total={data.fare_total} tip={data.tip} label={data.final ? 'Total' : 'Estimated total'} />
           <div className="divider" />
           <div className="row-between"><span className="muted">Payment</span><span>{data.payment_label} - {data.payment_status}</span></div>
-          {data.paid_amount > 0 && <div className="row-between mt8"><span className="muted">Paid</span><b className="mono">${Number(data.paid_amount).toFixed(2)}</b></div>}
+          {data.paid_amount > 0 && <div className="row-between mt8"><span className="muted">Paid</span><b className="money">${Number(data.paid_amount).toFixed(2)}</b></div>}
           {data.demo && <p className="demo-note mt12"><b>{DEMO_PAY}.</b> This receipt is for a simulated payment.</p>}
           {data.payment_reference === 'self-reported' && <p className="muted small mt8">Self-reported payment (unverified).</p>}
         </div>

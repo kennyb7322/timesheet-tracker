@@ -47,6 +47,9 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRide, reload]);
 
+  // Opening a trip (or returning to booking) starts at the top of the screen.
+  useEffect(() => { document.getElementById('main')?.scrollTo(0, 0); }, [ride?.id, loading]);
+
   if (loading) return <PageLoader label="Loading your trips" />;
 
   if (ride) {
@@ -73,7 +76,7 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
                 <span className="flex gap8 wrap"><KindBadge kind={r.kind} /><StatusBadge status={r.status} />{r.scheduled_at && <ScheduledBadge at={r.scheduled_at} />}</span>
                 <ChevronIcon style={{ width: 18, height: 18 }} />
               </div>
-              <div className="row-between mt8"><span className="small">{r.pickup_address}</span><b className="mono">{formatMoney(r.final_fare || r.fare_estimate)}</b></div>
+              <div className="row-between mt8"><span className="small">{r.pickup_address}</span><b className="money">{formatMoney(r.final_fare || r.fare_estimate)}</b></div>
             </button>
           ))}
         </div>

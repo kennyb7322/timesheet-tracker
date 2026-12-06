@@ -52,7 +52,7 @@ export default function ActivityPage({ openRide, toast }) {
                 <span className="pill">{tierLabel(r.tier)}</span>
                 <span className="pill">{payLabel(r.payment_method)}{r.payment_status === 'paid' ? ' - paid' : ''}</span>
               </div>
-              <b className="mono">{formatMoney(r.final_fare || r.fare_estimate)}</b>
+              <b className="money">{formatMoney(r.final_fare || r.fare_estimate)}</b>
             </div>
           </button>
           {r.status === 'completed' && <button type="button" className="btn btn-ghost btn-sm mt8" onClick={() => setReceipt(r.id)}>Receipt</button>}
