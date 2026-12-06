@@ -230,6 +230,10 @@ function rb_register_routes_auth(): void
         if (!is_string($b['password'] ?? null)) rb_fail(422, 'Password is required', 'password');
         $cancel = rb_v_bool($b, 'cancel_active', false, false);
         if (!rb_verify_password($b['password'], (string)$u['password_hash'])) rb_pwcheck_fail($u);
+        // stale rides resolve on their own (SPEC 4.5), so erasure never depends on another party
+        $open = array_column(rb_all("SELECT id FROM rides WHERE (rider_id=? OR driver_id=?) AND status IN ('requested','accepted','arriving','in_progress') LIMIT 60", [$u['id'], $u['id']]), 'id');
+        rb_demo_tick_many($open);
+        rb_expire_many($open, 60);
         rb_account_delete($u, (bool)$cancel);
         return ['ok' => true];
     });

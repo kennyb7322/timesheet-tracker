@@ -85,6 +85,9 @@ function rb_cfg_all(): array
     $path = getenv('RB_CONFIG');
     if (!is_string($path) || $path === '') $path = dirname(__DIR__) . '/config.php';
     if (is_file($path)) {
+        // opcache would serve a stale compiled copy for up to revalidate_freq seconds (the built-in server enables it too);
+        // the config is tiny, so always read the current file.
+        if (function_exists('opcache_invalidate')) @opcache_invalidate($path, true);
         $loaded = (static function (string $__p) { return require $__p; })($path);
         if (is_array($loaded)) {
             foreach ($loaded as $k => $v) {

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Contract tests for the PHP backend core (BE part 1). Starts php -S on 8101 with an isolated data dir,
-# runs tests/contract (python3 -m unittest), and always kills the server.
+# Contract tests for the PHP backend core (BE part 1).
+#   phase 0: the app must refuse unsafe data directories (SPEC 2.4)      (skip with RB_SKIP_DATADIR=1)
+#   phase 0b: PIN guard self-check (php CLI)
+#   phase 1: php -S on $PORT (default 8101) with an isolated RB_DATA_DIR / RB_CONFIG, then python3 -m unittest
+# The server is always killed on exit.
 #   tests/run_contract.sh                 run everything
 #   tests/run_contract.sh -k TestRides    pass extra args to unittest
 #   PORT=8102 tests/run_contract.sh       another port
@@ -11,13 +14,43 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/rb-contract.XXXXXX")"
 SERVER_PID=""
 cleanup() {
   if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; fi
-  # also stop php workers that may outlive the parent
   pkill -f "php -S 127.0.0.1:${PORT} " 2>/dev/null
   rm -rf "$TMP"
 }
 trap cleanup EXIT INT TERM
 
 mkdir -p "$TMP/docroot" "$TMP/data"
+
+datadir_phase() {
+  local fail=0 name dir want body code pid i
+  mkdir -p "$TMP/dd/public_html" "$TMP/dd/home/u/domains/s/public_html" "$TMP/docroot/inside"
+  while IFS='|' read -r name dir want; do
+    RB_DATA_DIR="$dir" RB_CONFIG=/nonexistent php -S "127.0.0.1:${PORT}" -t "$TMP/docroot" "$ROOT/server/dev_router.php" >/dev/null 2>&1 &
+    pid=$!
+    for i in $(seq 1 25); do curl -s -o /dev/null "http://127.0.0.1:${PORT}/api/health" && break; sleep 0.1; done
+    body="$(curl -s -w ' %{http_code}' "http://127.0.0.1:${PORT}/api/health")"
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    code="${body##* }"
+    if [ "$code" = "$want" ]; then echo "ok   datadir: $name -> $code"; else echo "FAIL datadir: $name -> $code (wanted $want) $body"; fail=1; fi
+  done <<CASES
+relative path|rb-data|500
+inside the docroot|$TMP/docroot/inside/data|500
+the docroot itself|$TMP/docroot|500
+under public_html|$TMP/dd/public_html/rb|500
+under domains/*/public_html|$TMP/dd/home/u/domains/s/public_html/x|500
+inside the app directory|$ROOT/server/api/data|500
+with ..|$TMP/dd/../docroot/x|500
+outside everything|$TMP/dd/safe|200
+CASES
+  return $fail
+}
+if [ -z "${RB_SKIP_DATADIR:-}" ]; then datadir_phase || exit 1; fi
+
+# ---- phase 0b: PIN guard accounting that part 2's endpoints use (no HTTP endpoint of the core exercises it) ----
+PGD="$TMP/pinguard"; mkdir -p "$PGD"
+RB_DATA_DIR="$PGD" php "$ROOT/tests/contract/php/pin_guard_check.php" 1 || exit 1
+RB_DATA_DIR="$PGD" RB_NOW_OFFSET=601 php "$ROOT/tests/contract/php/pin_guard_check.php" 2 || exit 1
+
 export RB_CONFIG="$TMP/config.php"
 export RB_DATA_DIR="$TMP/data"
 export BASE_URL="http://127.0.0.1:${PORT}"
@@ -40,7 +73,8 @@ done
 cd "$ROOT/tests/contract" || exit 2
 python3 -m unittest discover -s . -p 'test_*.py' -v "$@"
 STATUS=$?
-if [ "$STATUS" -ne 0 ] && [ -f "$RB_DATA_DIR/php-error.log" ]; then
-  echo "---- php-error.log (tail) ----"; tail -n 30 "$RB_DATA_DIR/php-error.log"
+if [ -s "$RB_DATA_DIR/php-error.log" ]; then
+  echo "---- php-error.log ($(wc -l < "$RB_DATA_DIR/php-error.log") lines, tail) ----"
+  tail -n 30 "$RB_DATA_DIR/php-error.log"
 fi
 exit $STATUS

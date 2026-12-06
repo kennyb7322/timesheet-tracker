@@ -33,6 +33,7 @@ function rb_bootstrap(): void
 {
     $GLOBALS['rb_started'] = microtime(true);
     ob_start();
+    @header_remove('X-Powered-By');
     set_exception_handler('rb_render_throwable');
     register_shutdown_function(static function () {
         $err = error_get_last();

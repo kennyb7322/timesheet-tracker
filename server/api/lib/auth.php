@@ -96,11 +96,11 @@ function rb_auth(): array
 {
     $tok = rb_bearer_token();
     if ($tok === null) rb_fail(401, 'Not authenticated');
-    $claims = rb_token_verify($tok);
-    if ($claims === null) rb_fail(401, 'Invalid or expired token');
-    $u = rb_one('SELECT * FROM users WHERE id=?', [$claims['uid']]);
+    $payload = rb_token_verify($tok);
+    if ($payload === null) rb_fail(401, 'Invalid or expired token');
+    $u = rb_one('SELECT * FROM users WHERE id=?', [$payload['uid']]);
     if (!$u || $u['deleted_at'] !== null) rb_fail(401, 'Invalid or expired token');
-    $iat = $claims['exp'] - RB_TOKEN_TTL;
+    $iat = $payload['exp'] - RB_TOKEN_TTL;
     if ($iat <= (int)$u['tokens_valid_after']) rb_fail(401, 'Invalid or expired token');
     if ((int)$u['is_demo'] === 1) {
         if (!rb_demo_on() || $u['demo_slot'] !== null) rb_fail(401, 'Invalid or expired token');

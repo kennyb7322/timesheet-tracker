@@ -181,7 +181,8 @@ def _php_single(s):
 def write_config(cfg, path=None):
     path = path or RB_CONFIG
     if not path:
-        raise RuntimeError("RB_CONFIG is not set")
+        import unittest
+        raise unittest.SkipTest("RB_CONFIG is not set (run through tests/run_contract.sh)")
     body = "<?php\nif (!defined('RB_APP')) { http_response_code(404); exit; }\nreturn json_decode(%s, true);\n" % _php_single(json.dumps(cfg))
     tmp = path + ".tmp%d" % os.getpid()
     with open(tmp, "w") as f:
@@ -189,21 +190,34 @@ def write_config(cfg, path=None):
     os.replace(tmp, path)
 
 
+_ACTIVE = [dict(BASE_CFG)]
+
+
 @contextlib.contextmanager
 def server_config(**over):
-    """Temporarily override server config keys (restores BASE_CFG afterwards)."""
-    cfg = dict(BASE_CFG)
+    """Temporarily override server config keys; contexts nest (an inner override keeps the outer ones) and restore on exit."""
+    prev = _ACTIVE[0]
+    cfg = dict(prev)
     cfg.update(over)
+    _ACTIVE[0] = cfg
     write_config(cfg)
     try:
         yield
     finally:
-        write_config(BASE_CFG)
+        _ACTIVE[0] = prev
+        write_config(prev)
+
+
+def data_dir():
+    if not RB_DATA_DIR:
+        import unittest
+        raise unittest.SkipTest("RB_DATA_DIR is not set (run through tests/run_contract.sh)")
+    return RB_DATA_DIR
 
 
 def secret_key():
     """The HMAC key (hex string) from the isolated data dir, to forge tokens in tests."""
-    with open(os.path.join(RB_DATA_DIR, "secret.key")) as f:
+    with open(os.path.join(data_dir(), "secret.key")) as f:
         return f.read().strip()
 
 

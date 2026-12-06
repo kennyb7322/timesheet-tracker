@@ -38,7 +38,7 @@ function rb_pay_enabled(string $m): bool
 {
     if ($m === 'cash') return true;
     if (rb_demo_on()) return false;
-    if ($m === 'stripe') return rb_stripe_secret() !== '';
+    if ($m === 'stripe') return rb_stripe_secret() !== '' && function_exists('curl_init');   // card payments need curl
     return rb_pay_handle_raw($m) !== '';
 }
 

@@ -155,10 +155,21 @@ function rb_is_busy(Throwable $e): bool
     return str_contains($m, 'database is locked') || str_contains($m, 'database table is locked') || str_contains($m, 'busy');
 }
 
+/**
+ * Prepared statement with typed bindings. PDO's execute($params) binds everything as TEXT, and in SQLite an INTEGER
+ * expression (CAST, MAX, arithmetic) compared with TEXT is always "less than" it, so integers must be bound as integers.
+ */
 function rb_stmt(string $sql, array $p = []): PDOStatement
 {
     $st = rb_db()->prepare($sql);
-    $st->execute($p);
+    foreach ($p as $k => $v) {
+        $name = is_int($k) ? $k + 1 : (string)$k;
+        if (is_int($v)) $st->bindValue($name, $v, PDO::PARAM_INT);
+        elseif (is_bool($v)) $st->bindValue($name, $v ? 1 : 0, PDO::PARAM_INT);
+        elseif ($v === null) $st->bindValue($name, null, PDO::PARAM_NULL);
+        else $st->bindValue($name, (string)$v, PDO::PARAM_STR);
+    }
+    $st->execute();
     return $st;
 }
 

@@ -8,7 +8,7 @@ function rb_rate_scaled(int $limit): int
 {
     $scale = (float)rb_cfg('rate_limit_scale', 1.0);
     if ($scale <= 0) return PHP_INT_MAX;
-    return max(1, (int)ceil($limit * $scale));
+    return max(1, (int)ceil(round($limit * $scale, 6)));
 }
 
 /** Hash helper for user/email scoped keys: first 16 hex of sha256. */
