@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0A0E14">
+<meta name="description" content="How RideshareB handles your information: what it stores, for how long, and how to delete your account.">
+<title>Privacy - RideshareB</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  :root { --bg:#0A0E14; --card:#161D29; --ink:#EAF1F8; --muted:#95A4B7; --line:#232E3D; --accent:#16E0A3; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#F4F7FA; --card:#FFFFFF; --ink:#0B1220; --muted:#4A5568; --line:#D6DDE6; --accent:#0B7A5A; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+         padding:max(20px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+  main { max-width: 720px; margin: 0 auto; }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .back { display:inline-block; min-height:44px; line-height:44px; font-weight:600; text-decoration:none; }
+  h1 { font-size: 1.9rem; line-height:1.2; margin: 8px 0 4px; letter-spacing:-0.02em; }
+  .lede { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--card); border:1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin: 14px 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  p, ul { margin: 8px 0; }
+  ul { padding-left: 1.2em; }
+  li { margin: 4px 0; }
+  .note { color: var(--muted); font-size: .92rem; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">Back to RideshareB</a>
+  <h1>Privacy</h1>
+  <p class="lede">RideshareB is built and run by You See Solutions. This page says what the app stores, for how long, and how to remove it. Updated December 6, 2026.</p>
+
+  <section>
+    <h2>This is a demonstration</h2>
+    <p>The public site is a working demo. No real rides happen and no money moves. Demo accounts are throwaway: they, and everything created with them, are deleted automatically after one to two days.</p>
+  </section>
+
+  <section>
+    <h2>What the app stores</h2>
+    <ul>
+      <li><strong>Your account:</strong> name, email address, an optional phone number, and your password as a one-way hash (the password itself is never kept).</li>
+      <li><strong>Rides, deliveries and freight:</strong> pickup, stops and drop-off addresses, schedule, notes, ride preferences, the payment method you chose, and any trusted contact you add for a trip.</li>
+      <li><strong>Deliveries:</strong> item description, recipient name and phone, hand-off instructions, a pickup PIN and a delivery PIN, a custody timeline, and an optional proof-of-delivery photo.</li>
+      <li><strong>Ratings:</strong> stars, tips and short comments.</li>
+      <li><strong>Drivers:</strong> vehicles, hourly rate, fuel log entries, and a live position that exists only while you are online.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>What the app does not do</h2>
+    <ul>
+      <li>No advertising, no analytics, no third-party scripts, no external fonts, no map tiles and no cookies.</li>
+      <li>Your location is never requested unless you tap &ldquo;Use my location&rdquo;. It is used to fill the pickup point and is not stored apart from that ride.</li>
+      <li>The route map is an illustration, not live GPS tracking.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Network addresses and logs</h2>
+    <p>To slow down abuse, the server counts requests per connection. It keeps only a short one-way hash of the network address, never the address itself. Server logs hold the time, request path, result and that hash. They do not hold request contents, sign-in tokens, passwords or PINs.</p>
+  </section>
+
+  <section>
+    <h2>Who can see what</h2>
+    <ul>
+      <li>A driver sees the details of a job only after accepting it. Before that, requests show a rough area, not exact addresses.</li>
+      <li>The tracking link you can share with a recipient shows the status, a first name, a vehicle summary and rough areas only. It never shows PINs, phone numbers or full addresses.</li>
+      <li>Seven days after a job finishes, the drivers who took part see addresses reduced to areas.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>How long things are kept</h2>
+    <ul>
+      <li>PINs are erased when a job is completed or cancelled.</li>
+      <li>Proof photos are deleted 30 days after completion (24 hours for demo accounts).</li>
+      <li>Tracking links stop working 14 days after a job finishes.</li>
+      <li>Request-limit records are deleted after 2 days.</li>
+      <li>A driver&rsquo;s position is cleared when they go offline or stop reporting for an hour.</li>
+      <li>Ride history stays for as long as your account exists.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Your choices</h2>
+    <ul>
+      <li><strong>Delete your account</strong> in Account. This removes your name, email and phone, deletes your vehicles and fuel logs, clears notes and recipient details from your rides, reduces addresses to areas, and deletes proof photos. Payment records are kept as a financial record with the reference cleared.</li>
+      <li><strong>Sign out everywhere</strong> or change your password in Account to end all other sessions.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Payments</h2>
+    <p>In the demo, every payment method other than cash is simulated. When live payments are switched on, card payments go through Stripe Checkout, so card details go to Stripe and are never stored here. Cash App, Venmo, PayPal and Zelle payments happen inside those apps; the app records only that you said you paid. Cash is paid to the driver directly.</p>
+  </section>
+
+  <section>
+    <h2>This browser</h2>
+    <p>The app keeps your sign-in token and your last booking choices in this browser&rsquo;s storage so you stay signed in. Signing out removes the token.</p>
+  </section>
+
+  <section>
+    <h2>Questions</h2>
+    <p>Write to <a href="mailto:admin@ucsolutions.com">admin@ucsolutions.com</a>.</p>
+    <p class="note">If this page changes, the date at the top changes with it.</p>
+  </section>
+</main>
+</body>
+</html>
