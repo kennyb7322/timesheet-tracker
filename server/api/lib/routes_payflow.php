@@ -41,6 +41,8 @@ function rb_pay_response(array $ride, array $pay, array $extra = []): array
         $instructions = RB_DEMO_COPY;
     } elseif ($m === 'cash') {
         $instructions = 'Pay your driver in cash.';
+    } elseif ($pay['status'] === 'pending' && $pay['reference'] === 'reported') {
+        $instructions = 'You said you paid. Your driver confirms when it arrives; until then the trip shows as awaiting payment.';
     } elseif ($pay['status'] === 'pending' && in_array($m, ['cashapp', 'venmo', 'paypal', 'zelle'], true)) {
         $handle = rb_pay_handle($m);
         $deeplink = $handle !== '' ? rb_pay_deeplink($m, $handle, $amount, (int)$ride['id']) : '';
@@ -53,7 +55,7 @@ function rb_pay_response(array $ride, array $pay, array $extra = []): array
     return array_merge([
         'ride_id' => (int)$ride['id'], 'amount' => $amount, 'method' => $m, 'label' => rb_pay_label($m),
         'payment_status' => (string)$pay['status'], 'demo' => $isDemo, 'handle' => $handle, 'deeplink' => $deeplink,
-        'instructions' => $instructions, 'already_paid' => false,
+        'instructions' => $instructions, 'already_paid' => false, 'reported' => $pay['status'] === 'pending' && $pay['reference'] === 'reported',
     ], $extra);
 }
 
@@ -104,6 +106,7 @@ function rb_register_routes_payflow(): void
             }
             $m = (string)$r['payment_method'];
             $pending = rb_one("SELECT * FROM payments WHERE ride_id=? AND status='pending' AND method=?", [$id, $m]);
+            if (!$expire && $pending && $pending['reference'] === 'reported') return ['pay' => $pending, 'ride' => $r, 'already' => false, 'expire' => []];
             if ($pending) {
                 if ($m === 'stripe' && $pending['provider_ref'] === '') {
                     if ($now - (int)$pending['created_at'] < 30) rb_fail(409, 'Payment is being prepared. Please retry in a moment.');
@@ -153,7 +156,7 @@ function rb_register_routes_payflow(): void
         $extra = [];
         if ($plan['already']) $extra['already_paid'] = true;
         if ($pay['method'] === 'cash' && $pay['status'] === 'paid') $extra['already_paid'] = true;
-        if ($pay['status'] === 'pending') {
+        if ($pay['status'] === 'pending' && $pay['reference'] !== 'reported') {
             $extra['confirm_required'] = true;
             if ($pay['method'] === 'stripe') {
                 $extra['checkout_url'] = (string)$pay['checkout_url'];
@@ -178,6 +181,18 @@ function rb_register_routes_payflow(): void
         if (rb_one("SELECT 1 AS x FROM payments WHERE ride_id=? AND status='paid'", [$id])) return $done();
         $pend = rb_one("SELECT * FROM payments WHERE ride_id=? AND status='pending' ORDER BY id DESC LIMIT 1", [$id]);
         if (!$pend) rb_fail(409, 'Start payment first');
+        if ($pend['method'] !== 'stripe') {
+            // Cash App, Venmo, PayPal and Zelle money moves outside this app and cannot be verified here: the rider's "I paid" only records
+            // that they say so. The trip stays awaiting payment (and out of the driver's paid earnings) until the driver confirms receipt.
+            rb_tx(function () use ($id, $pend) {
+                $now = rb_now();
+                $n = rb_exec("UPDATE payments SET reference='reported', updated_at=? WHERE id=? AND status='pending'", [$now, $pend['id']]);
+                if ($n === 1) rb_exec("UPDATE rides SET payment_reference='reported', updated_at=? WHERE id=? AND payment_status='pending'", [$now, $id]);
+            });
+            return ['ride_id' => $id, 'amount' => round((float)$pend['amount'], 2), 'method' => (string)$pend['method'],
+                'label' => rb_pay_label((string)$pend['method']), 'payment_status' => 'pending', 'reported' => true,
+                'message' => 'Thanks. Your driver confirms when the money arrives.'];
+        }
         if ($pend['method'] === 'stripe') {
             $sid = $b['session_id'] ?? null;
             if (!is_string($sid) || $sid === '' || $pend['provider_ref'] === '' || !hash_equals((string)$pend['provider_ref'], $sid)) rb_fail(422, 'Invalid session', 'session_id');
@@ -186,8 +201,6 @@ function rb_register_routes_payflow(): void
                 && strtolower((string)($s['currency'] ?? '')) === 'usd' && (int)($s['amount_total'] ?? -1) === (int)$pend['cents'];
             if (!$okPaid) rb_fail(409, 'Payment not completed yet');
             $ref = 'stripe';
-        } else {
-            $ref = 'self-reported';
         }
         rb_tx(function () use ($id, $pend, $ref) {
             $now = rb_now();
@@ -196,5 +209,40 @@ function rb_register_routes_payflow(): void
         });
         if (!rb_one("SELECT 1 AS x FROM payments WHERE ride_id=? AND status='paid'", [$id])) rb_fail(409, 'Payment not completed yet');
         return $done();
+    });
+
+    // The driver confirms the money reached them (Cash App, Venmo, PayPal, Zelle). Only a driver who drove a leg can; Stripe is verified by Stripe.
+    rb_route('POST', '/rides/{id}/pay/received', function (array $p) {
+        $user = rb_auth();
+        $id = $p['id'];
+        if (rb_val('SELECT 1 FROM ride_legs WHERE ride_id=? AND driver_id=? LIMIT 1', [$id, $user['id']]) === null) rb_fail(404, 'Ride not found');
+        $r = rb_ride_load($id, true);
+        if (!$r) rb_fail(404, 'Ride not found');
+        rb_pay_assert_payable($r);
+        $out = static fn(array $pay) => ['ride_id' => $id, 'amount' => round((float)$pay['amount'], 2), 'method' => (string)$pay['method'],
+            'label' => rb_pay_label((string)$pay['method']), 'payment_status' => 'paid'];
+        $paid = rb_one("SELECT * FROM payments WHERE ride_id=? AND status='paid'", [$id]);
+        if ($paid) return $out($paid);
+        $pend = rb_one("SELECT * FROM payments WHERE ride_id=? AND status='pending' ORDER BY id DESC LIMIT 1", [$id]);
+        $method = $pend ? (string)$pend['method'] : (string)$r['payment_method'];
+        if ($method === 'stripe') rb_fail(409, 'Card payments are confirmed automatically');
+        if ($method === 'cash') rb_fail(409, 'Cash payments are recorded automatically');
+        if (!in_array($method, ['cashapp', 'venmo', 'paypal', 'zelle'], true)) rb_fail(409, 'Nothing to confirm');
+        rb_tx(function () use ($id, $r, $pend, $method) {
+            $now = rb_now();
+            if ($pend) {
+                rb_exec("UPDATE payments SET status='paid', reference='driver-confirmed', updated_at=? WHERE id=? AND status='pending'", [$now, $pend['id']]);
+            } else {
+                $amount = round((float)$r['final_fare'] + (float)$r['tip'], 2);
+                rb_conflict(function () use ($id, $r, $amount, $method, $now) {
+                    rb_exec("INSERT INTO payments(ride_id,user_id,amount,cents,method,status,reference,created_at,updated_at) VALUES(?,?,?,?,?,'paid','driver-confirmed',?,?)",
+                        [$id, (int)$r['rider_id'], $amount, (int)round($amount * 100), $method, $now, $now]);
+                }, 'Payment already started. Please retry.');
+            }
+            rb_exec("UPDATE rides SET payment_status='paid', payment_reference='driver-confirmed', updated_at=? WHERE id=?", [$now, $id]);
+        });
+        $pay = rb_one("SELECT * FROM payments WHERE ride_id=? AND status='paid'", [$id]);
+        if (!$pay) rb_fail(409, 'Payment not completed yet');
+        return $out($pay);
     });
 }

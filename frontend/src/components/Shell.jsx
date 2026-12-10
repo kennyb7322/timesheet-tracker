@@ -9,6 +9,7 @@ import ActivityPage from './ActivityPage';
 import PaymentsPage from './PaymentsPage';
 import AccountPage from './AccountPage';
 import { DRIVER_TABS } from '../driver';
+import { pushLayer, popLayer } from '../nav';
 import { CarIcon, ListIcon, WalletIcon, UserIcon } from '../icons';
 
 const RIDER_TABS = [
@@ -31,16 +32,24 @@ export default function Shell() {
   const [focusRide, setFocusRide] = useState(null);
   const mainRef = useRef(null);
 
+  // Back from any tab but the first returns to the first tab; the first tab is the way out of the app.
+  const firstKey = useRef(tabs[0].key);
+  useEffect(() => { firstKey.current = tabs[0].key; });
+  const tabLayer = useRef(0);
+  const dropTabLayer = useCallback(() => { const id = tabLayer.current; tabLayer.current = 0; popLayer(id); }, []);
   const selectTab = useCallback((key) => {
     setTab(key);
     if (mainRef.current) mainRef.current.scrollTop = 0;
-  }, []);
+    if (key === firstKey.current) dropTabLayer();
+    else if (!tabLayer.current) tabLayer.current = pushLayer(() => { tabLayer.current = 0; setTab(firstKey.current); });
+  }, [dropTabLayer]);
   const switchMode = () => {
     const next = mode === 'rider' ? 'driver' : 'rider';
+    dropTabLayer();
     setMode(next);
     setTab((next === 'driver' ? driverTabs : RIDER_TABS)[0].key);
   };
-  const openRide = useCallback((id) => { setMode('rider'); setFocusRide(id); setTab('ride'); }, [setMode, setFocusRide, setTab]);
+  const openRide = useCallback((id) => { dropTabLayer(); setMode('rider'); setFocusRide(id); setTab('ride'); }, [dropTabLayer, setMode, setFocusRide, setTab]);
 
   // Stripe return links: confirm once, then open the ride. Handled once per page load.
   const handled = useRef(false);

@@ -24,7 +24,7 @@ RideshareB by You See Solutions. Versions follow the API and server version repo
 ### Release engineering (this release)
 
 - **`tools/build_hostinger.py`**: one command builds the frontend and assembles `dist-hostinger/` (built app + `server/api`, no `config.php`, no tests) with the production `.htaccess`, `MANIFEST.json` (SHA-256 per file) and `rideshareb-hostinger.zip` (flat, deterministic). `--verify DIR` compares an uploaded folder with its manifest.
-- **`tools/check_bundle.py`**: structure, reserved-term and secret scans, `.htaccess` policy lines, a simulation of the rewrite rules (lib/, config files, databases and dotfiles denied; HTTPS redirect; SPA fallback), zip against tree, PHP syntax. Runs on every build; `--repo` scans tracked files.
+- **`tools/check_bundle.py`**: structure, word and secret scans, `.htaccess` policy lines, a simulation of the rewrite rules (lib/, config files, databases and dotfiles denied; HTTPS redirect; SPA fallback), zip against tree, PHP syntax. Runs on every build; `--repo` scans tracked files.
 - **Production `.htaccess`** (`server/htaccess.docroot`, `server/htaccess.assets`): HTTPS redirect that leaves the health probe alone, no directory listing, SPA fallback only for extensionless paths, `/api/*` to the front controller, deny rules, CSP and the other security headers, `no-cache` for the shell, immutable hashed assets, HSTS on HTTPS.
 - **Docker**: `php:8.3-apache` image (replaces the Python image) with a Node build stage, data volume `/var/www/rb-data`, `$PORT` support, health check, production PHP settings; `railway.json` health check at `/api/health`.
 - **`start.sh`** rewritten for local use (build, assemble, `php -S` with `server/dev_router.php`). `.gitignore` and `.dockerignore` rewritten.

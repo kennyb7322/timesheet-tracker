@@ -26,7 +26,7 @@ This runs `npm ci` (falling back to `npm install --legacy-peer-deps`), builds th
 | `rideshareb-hostinger.zip` | The same files, flat, in a deterministic zip |
 | `dist-hostinger/MANIFEST.json` | SHA-256 and size of every file (the web server refuses to serve it) |
 
-The script then runs `tools/check_bundle.py`, which fails the build if the bundle contains `config.php`, tests, databases, keys, source maps, a reserved term, a secret-looking string, if the API tree is incomplete, if any PHP file has a syntax error, or if the `.htaccess` policy (HTTPS redirect, deny rules, CSP and the other headers, cache rules) is weakened. It also simulates the rewrite rules against the real file tree to confirm that `lib/`, config files, databases and dotfiles are denied. The simulation approximates Apache; the live checks below are the real proof.
+The script then runs `tools/check_bundle.py`, which fails the build if the bundle contains `config.php`, tests, databases, keys, source maps, a listed word, a secret-looking string, if the API tree is incomplete, if any PHP file has a syntax error, or if the `.htaccess` policy (HTTPS redirect, deny rules, CSP and the other headers, cache rules) is weakened. It also simulates the rewrite rules against the real file tree to confirm that `lib/`, config files, databases and dotfiles are denied. The simulation approximates Apache; the live checks below are the real proof.
 
 All three outputs are git-ignored build products.
 

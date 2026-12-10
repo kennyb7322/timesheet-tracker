@@ -4,6 +4,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
+const { forbiddenPatterns } = require('./lib.cjs');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8111';
 const SHOTS = process.env.SHOTS === '1';
@@ -62,8 +63,8 @@ async function hOverflow(page) {
   await page.waitForSelector('text=Ride. Hire by the hour. Hand off deliveries.');
   ok(await page.locator('.demo-ribbon').count() === 1, 'demo ribbon visible');
   ok(await page.getByText('by You See Solutions').first().isVisible(), 'maker line visible');
-  const rot13 = (t) => t.replace(/[a-z]/gi, (c) => String.fromCharCode((c <= 'Z' ? 90 : 122) >= (c = c.charCodeAt(0) + 13) ? c : c - 26));
-  ok(!new RegExp(`${rot13('HPF Evqrf')}|${rot13('HP Fbyhgvbaf')}`, 'i').test(await page.content()), 'no old brand strings');
+  const html = await page.content();
+  ok(!forbiddenPatterns().some((re) => re.test(html)), 'no old brand strings and no word from the private reserved list');
   ok(await hOverflow(page) <= 0, 'no horizontal overflow at 360');
   ok((await unlabelled(page)).length === 0, `auth inputs labelled and >= 16px ${JSON.stringify(await unlabelled(page))}`);
   const small = await smallTargets(page);

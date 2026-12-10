@@ -2,15 +2,28 @@
 declare(strict_types=1);
 if (!defined('RB_APP')) { http_response_code(403); exit; }
 
+const RB_LOGIN_FAMILIAR_DAYS = 14;
+
 function rb_auth_response(array $user, int $status = 200): never
 {
     rb_send($status, ['token' => rb_token_for($user), 'user' => rb_user_json($user), 'expires_in' => rb_token_ttl_for($user)]);
 }
 
-/** Wrong-password bookkeeping shared by DELETE /auth/me and PUT /auth/password (API 1.4). */
+/**
+ * A password hash or verify is about to run. Spend the per-client budget first (30 a minute, strictly below the shared cap), then the
+ * shared one (120 a minute: protects the CPU of a shared host from a distributed flood). Called only when the work really happens, after every
+ * cheap check, so a client that is refused earlier (validation, per-user or per-email limits) never feeds the shared counter and one
+ * address can never fill it on its own.
+ */
+function rb_hash_budget(): void
+{
+    rb_rate_limit('hash_ip', 30, 60);
+    rb_rate_limit('auth_global', 120, 60, 'global');
+}
+
+/** Wrong-password bookkeeping shared by DELETE /auth/me and PUT /auth/password (API 1.4). Peeks only; the hash budget is spent just before the verify. */
 function rb_pwcheck_assert(array $user): void
 {
-    rb_rate_limit('auth_global', 120, 60, 'global');
     rb_rate_peek('pwcheck', 5, 900, rb_user_key($user), 'Too many password attempts. Try again later.');
 }
 
@@ -118,7 +131,6 @@ function rb_register_routes_auth(): void
 {
     rb_route('POST', '/auth/signup', function () {
         rb_rate_limit('signup', 5, 3600);
-        rb_rate_limit('auth_global', 120, 60, 'global');
         $b = rb_body();
         $name = rb_v_str($b, 'name', 1, 60);
         $email = rb_v_email($b['email'] ?? null);
@@ -126,6 +138,7 @@ function rb_register_routes_auth(): void
         $pw = rb_v_password($b['password'] ?? null);
         $role = rb_v_enum($b, 'role', ['rider', 'driver', 'both'], 'rider');
         if (rb_val('SELECT 1 FROM users WHERE email=?', [$email]) !== null) rb_fail(409, 'An account with that email already exists');
+        rb_hash_budget();
         $hash = rb_hash_password($pw);
         $uid = rb_conflict(fn() => rb_tx(function () use ($name, $email, $phone, $hash, $role) {
             rb_exec('INSERT INTO users(name,email,phone,password_hash,role,avatar_color,created_at) VALUES(?,?,?,?,?,?,?)',
@@ -137,13 +150,19 @@ function rb_register_routes_auth(): void
 
     rb_route('POST', '/auth/login', function () {
         rb_rate_limit('login', 10, 600);
-        rb_rate_limit('auth_global', 120, 60, 'global');
         $b = rb_body();
         if (!is_string($b['email'] ?? null) || !is_string($b['password'] ?? null)) rb_fail(422, 'Email and password are required');
         $email = rb_lower(trim($b['email']));
         $pw = $b['password'];
-        $ek = rb_key16('e' . $email);
+        // The hard lock is per (email, client address): someone who knows an address can lock out only their own source, never the owner.
+        // A much higher email-only cap slows guessing spread over many addresses; it never applies to a client address that has logged in
+        // to this account before (a familiar source is never refused because of failures from elsewhere).
+        $ek = rb_key16('e' . $email . '|' . rb_ip_hash());
+        $ea = rb_key16('e' . $email);
         rb_rate_peek('login_email', 10, 900, $ek);
+        $familiar = rb_ledger_stats('login_ok', $ek, RB_LOGIN_FAMILIAR_DAYS * 86400)[0] > 0;
+        if (!$familiar) rb_rate_peek('login_email_all', 60, 3600, $ea);
+        rb_hash_budget();
         $u = strlen($pw) <= 1024 ? rb_one('SELECT * FROM users WHERE email=?', [$email]) : null;
         $ok = false;
         if ($u && $u['deleted_at'] === null && (int)$u['is_demo'] === 0) {
@@ -153,8 +172,10 @@ function rb_register_routes_auth(): void
         }
         if (!$ok) {
             rb_rate_hit('login_email', 10, 900, $ek);
+            rb_rate_hit('login_email_all', 60, 3600, $ea);
             rb_fail(401, 'Incorrect email or password');
         }
+        if (rb_ledger_stats('login_ok', $ek, 6 * 3600)[0] === 0) rb_ledger_add('login_ok', $ek);
         rb_auth_response($u);
     });
 
@@ -172,6 +193,7 @@ function rb_register_routes_auth(): void
         rb_pwcheck_assert($u);
         if (!is_string($b['current_password'] ?? null)) rb_fail(422, 'Current password is required', 'current_password');
         $new = rb_v_password($b['new_password'] ?? null, 'new_password');
+        rb_hash_budget();
         if (!rb_verify_password($b['current_password'], (string)$u['password_hash'])) rb_pwcheck_fail($u);
         if ($new === $b['current_password']) rb_fail(422, 'New password must be different', 'new_password');
         rb_exec('UPDATE users SET password_hash=?, tokens_valid_after=? WHERE id=?', [rb_hash_password($new), rb_now(), $u['id']]);
@@ -229,6 +251,7 @@ function rb_register_routes_auth(): void
         rb_pwcheck_assert($u);
         if (!is_string($b['password'] ?? null)) rb_fail(422, 'Password is required', 'password');
         $cancel = rb_v_bool($b, 'cancel_active', false, false);
+        rb_hash_budget();
         if (!rb_verify_password($b['password'], (string)$u['password_hash'])) rb_pwcheck_fail($u);
         // stale rides resolve on their own (SPEC 4.5), so erasure never depends on another party
         $open = array_column(rb_all("SELECT id FROM rides WHERE (rider_id=? OR driver_id=?) AND status IN ('requested','accepted','arriving','in_progress') LIMIT 60", [$u['id'], $u['id']]), 'id');

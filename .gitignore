@@ -24,3 +24,6 @@ __pycache__/
 # Editors and OS
 .DS_Store
 *.swp
+
+# Private word list for the content hygiene scan (see tools/wordlist.py)
+.wordlist.local

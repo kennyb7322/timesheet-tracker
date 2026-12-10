@@ -711,11 +711,15 @@ stale rides closed by expiry (4.5); drivers' coordinates exist only while they a
 demo accounts and everything they created vanish after 24-48 h; ride history stays while the real account exists. The app stores no analytics, no third-party scripts, no external fonts, no map tiles, no cookies. Location is never sent unless the user taps "Use my location";
 it fills the pickup coordinates and is not stored apart from the ride.
 
-### 7.5 Reserved terms and brand hygiene
+### 7.5 Content hygiene
 
-The reserved terms held by `tools/check_bundle.py` must not appear anywhere in tracked files, UI strings, manifests, docs or bundles. They are not
-written out in this repository, including here. `tools/check_bundle.py` (PKG) holds them ROT13-encoded, decodes at run time, scans the bundle (`dist-hostinger/`) or, with `--repo`, the tracked files (excluding one internal file and lock files),
-exits non-zero on any hit and also flags the old brand names (also ROT13-encoded). Use "payload" for token contents. Describe behaviour only in the conventional vocabulary of section 1 item 6.
+Shipped code, UI strings, manifests, public documents and bundles are scanned for a list of words that must not appear: the old brand names
+(built into `tools/wordlist.py`) and a private list that is read at run time from a file outside the repository (`RB_WORDLIST_FILE`,
+`.wordlist.local` which is git-ignored, or `~/.config/rideshareb/wordlist.txt`). `tools/check_bundle.py` scans the bundle (`dist-hostinger/`),
+with `--repo` the tracked files, with `--history` every added line and commit message of the git history and with `--staged` the staged changes
+(`tools/hooks/pre-commit` and `pre-push` run the last two; `tools/install_hooks.sh` turns them on). It exits non-zero on any hit. A release machine sets
+`RB_REQUIRE_WORDLIST=1` so that a missing private list is an error instead of a warning. Use "payload" for token contents. Describe behaviour
+only in the conventional vocabulary of section 1 item 6.
 Acceptable-use text for deliveries and freight: no cash, weapons, hazardous, illegal or oversized items.
 
 ### 7.6 Abuse controls at a glance
@@ -808,7 +812,7 @@ public_html/<subdomain docroot>/   index.html assets/ sw.js manifest.webmanifest
 /home/<user>/rb-config.php         real config (Stripe secret etc.), outside every public_html
 ```
 On Hostinger a subdomain's docroot is usually `public_html/<sub>` **inside the main domain's `public_html`**, so anything placed in a sibling `public_html/rb-data` would be served by the parent site. The data dir therefore has no derived default on web SAPIs (2.4) and the
-app refuses to start with a path under `public_html`. `tools/build_hostinger.py` (PKG) builds the frontend, assembles the docroot tree in `dist-hostinger/` and zips it flat to `rideshareb-hostinger.zip`, excluding `api/config.php`, tests and dev files, with a `MANIFEST.json` of SHA-256 hashes, and runs `tools/check_bundle.py` (structure, reserved terms, secrets, `.htaccess` policy and a simulation of its rewrite rules).
+app refuses to start with a path under `public_html`. `tools/build_hostinger.py` (PKG) builds the frontend, assembles the docroot tree in `dist-hostinger/` and zips it flat to `rideshareb-hostinger.zip`, excluding `api/config.php`, tests and dev files, with a `MANIFEST.json` of SHA-256 hashes, and runs `tools/check_bundle.py` (structure, word scan, secrets, `.htaccess` policy and a simulation of its rewrite rules).
 
 ### 9.3 Docker
 
@@ -864,7 +868,7 @@ file per suite, waits for `/api/health`, tears the server down in `tearDownClass
 | T-E2E | Playwright at 360x800, 390x844, 1280x800: sign up, demo login, book a ride (now and scheduled, then `Demo: start this trip now`), **hourly hire with 2 stops and the hour stepper (quote line check against 5.8), extend and the hire clock**, **freight booking and cargo vehicle add**, book a delivery with relay, **Find a car pick and preference chips round trip**, **quick-pick distance vs typed estimate**, **"Use my location": geolocation granted fills the field only after a tap; denied shows the plain message; never requested on load**, watch the demo driver finish it, check PIN card, timeline, **proof photo viewer on a door delivery**, rate and tip, pay (demo label visible, no handle), receipt; driver flow in a second context: go online (heartbeat), accept, enter pickup PIN, offer hand-off, **a third context (second driver of the same pair) accepts the hand-off with the PIN**, deliver with photo, report a problem, fuel log, earnings; **scheduled ride lifecycle**; **config variant with handles and a fake Stripe server (demo off): handle deeplink plus "I paid", Stripe redirect and `?paid=` return surviving sign-in**; public track page; account delete (incl. the forced path); theme toggle persists; `demo.html` shows two logged-in frames in one pair and the Auth page links to it | INT | |
 | T-A11Y | script: every button/link/input >= 44x44 px at 360 px, labels present, **inputs use a computed font size >= 16 px**, focus ring visible, reduced-motion media query honoured, no horizontal scroll at 360 px, contrast spot checks both themes | INT | |
 | T-PWA | manifest fields and icons exist, service worker registers, offline shell loads, install prompt button appears on `beforeinstallprompt`, iOS sheet appears with an iOS user agent, `?go=ride|deliver`, `?track=` deep links, `?as=` token namespacing, **`demo.html` link present on the Auth page** | INT | |
-| T-DISC | `python3 tools/check_bundle.py` (bundle) and `python3 tools/check_bundle.py --repo` (tracked files): zero reserved-term or old-brand hits | PKG | |
+| T-DISC | `python3 tools/check_bundle.py` (bundle) and `python3 tools/check_bundle.py --repo` (tracked files): zero listed-word or old-brand hits | PKG | |
 | T-DOCKER | static review of `Dockerfile`, `docker/apache-rb.conf`, `server/htaccess.docroot` against 9.3/9.4 (no Docker daemon assumed; includes the deny rules for `api/config*.php`, `api/lib`, stray PHP) and `python3 tools/check_bundle.py` (package tree check, rewrite-rule simulation, `tests/run_bundle.sh`); package tree check (`config.php` and `tests` absent, `.htaccess` present); README contains the 9.5 items | PKG | |
 
 Release gate: T-LINT, T-SYS through T-DEMO (including T-PRIV and T-EXPIRY), T-E2E, T-A11Y, T-PWA and T-DISC all green, `git status` clean, servers killed.

@@ -10,9 +10,8 @@ Run through tests/integration/run_config_matrix.sh, which starts one server per 
            -> every non-cash method is simulated ("Demo - no money moves"), no handle/deeplink/checkout link/key is ever returned
 
 Usage: config_matrix.py nodemo|demo      (BASE_URL and RB_CONFIG come from the environment)
-Every response body seen during the run is scanned for leaks (configured handles, the Stripe key, reserved terms and old brand strings).
+Every response body seen during the run is scanned for leaks (configured handles, the Stripe key, listed words and old brand strings).
 """
-import codecs
 import json
 import os
 import sys
@@ -23,6 +22,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "contract"))
 import rbclient  # noqa: E402
 from rbclient import Client, new_driver, new_user, ride_body, server_config  # noqa: E402
 from dlhelpers import delivery_body  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
+import wordlist  # noqa: E402
 
 SEEN = []                                   # every raw response body (lower-cased) of this run
 _orig_request = Client.request
@@ -63,18 +64,24 @@ def complete_ride(rider, driver, rid):
 
 METHODS = ["stripe", "cashapp", "venmo", "paypal", "zelle", "cash"]
 NON_CASH = METHODS[:-1]
-# Terms that must never appear in any response: the reserved terms and the old brand names, ROT13-encoded so this file never spells them.
-FORBIDDEN = [codecs.decode(t, "rot13") for t in ("cngrag", "tenpr erynl", "hpfevqrf", "hpf evqrf", "hp fbyhgvbaf", "$hpfevqrf")]
+# Words that must never appear in any response: the private reserved list (read from a file outside the repository, see
+# tools/wordlist.py) and the old brand names.
+FORBIDDEN, _TERMS_FILE = wordlist.load_patterns(as_bytes=False)
+if _TERMS_FILE is None:
+    print("WARN  no private word list file found: only the old brand names are checked in the responses")
 
 
 def leak_scan(extra_secrets):
     bad = []
     for where, body in SEEN:
         low = body.lower()
-        for s in FORBIDDEN + [x.lower() for x in extra_secrets]:
-            if s in low:
-                bad.append((where, s))
-    check("no response contained a reserved term or a configured secret (%d responses scanned)" % len(SEEN), not bad, bad[:5])
+        for label, pat in FORBIDDEN:
+            if pat.search(body):
+                bad.append((where, label))
+        for s in extra_secrets:
+            if s.lower() in low:
+                bad.append((where, "configured secret"))
+    check("no response contained a listed word or a configured secret (%d responses scanned)" % len(SEEN), not bad, bad[:5])
 
 
 # ======================================================================================================
@@ -175,7 +182,7 @@ def run_nodemo():
     check("nodemo: the deleted account can no longer log in or use its token",
           Client().login(em, pw).status in (401, 403, 422) and d.get("/auth/me").status == 401)
 
-    leak_scan([codecs.decode("$HPFEvqrf", "rot13")])   # a placeholder payment handle of the old brand must never be returned
+    leak_scan([])   # the old brand's placeholder payment handle is one of the FORBIDDEN patterns
 
 
 def run_demo():

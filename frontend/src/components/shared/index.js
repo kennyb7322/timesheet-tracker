@@ -20,3 +20,4 @@ export { formatMoney, formatTime, formatDate, formatDateTime, formatClock } from
 export { default as ConfirmSheet } from './ConfirmSheet';
 export { useNow } from './useNow';
 export { default as Avatar } from './Avatar';
+export { default as Collapsible } from './Collapsible';

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies the assembled Hostinger bundle (build it first: python3 tools/build_hostinger.py).
-#   1. tools/check_bundle.py            structure, reserved terms, secrets, .htaccess policy and simulated rewrite rules, zip equals tree
+#   1. tools/check_bundle.py            structure, word scan, secrets, .htaccess policy and simulated rewrite rules, zip equals tree
 #   2. contract tests                   tests/run_contract.sh against the bundle's own api/ folder (RB_BUNDLE)
 #   3. browser spec                     tests/e2e/pkg_bundle.cjs: manifest, no inline scripts, the app and demo.html under the exact
 #                                       .htaccess headers (CSP), the service worker precaching and working offline

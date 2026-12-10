@@ -9,10 +9,16 @@ export function tierServes(vehicleTier, jobTier) {
   return vehicleTier === 'cargo';
 }
 
-// How a payment looks to the driver: cash and self-reported payments cannot be verified by the app.
+// How a payment looks to the driver: the app cannot see cash or app-to-app transfers, so those are confirmed by the driver.
+export const HANDLE_METHODS = ['cashapp', 'venmo', 'paypal', 'zelle'];
+export const canConfirmReceipt = (ride) => ride.status === 'completed' && ride.payment_status !== 'paid' && HANDLE_METHODS.includes(ride.payment_method);
 export function paymentLabel(ride) {
-  if (ride.payment_status !== 'paid') return { text: 'Awaiting payment', tone: 'requested' };
+  if (ride.payment_status !== 'paid') {
+    if (ride.payment_reference === 'reported') return { text: 'Rider says they paid - confirm when it arrives', tone: 'alert' };
+    return { text: 'Awaiting payment', tone: 'requested' };
+  }
   switch (ride.payment_reference) {
+    case 'driver-confirmed': return { text: 'Confirmed by you', tone: 'in_progress' };
     case 'stripe': return { text: 'Paid by card', tone: 'in_progress' };
     case 'demo': return { text: 'Demo payment', tone: 'demo' };
     case 'cash': return { text: 'Cash - unverified', tone: 'alert' };

@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Release checks for the RideshareB deployment bundle (Python 3.11, standard library only).
 
-    python3 tools/check_bundle.py [DIR]              check dist-hostinger (default) : structure, reserved terms, secrets, .htaccess
+    python3 tools/check_bundle.py [DIR]              check dist-hostinger (default) : structure, word scan, secrets, .htaccess
     python3 tools/check_bundle.py DIR --zip FILE     also check that the zip holds exactly the files listed in DIR/MANIFEST.json
-    python3 tools/check_bundle.py --repo             scan the files tracked by git for the reserved terms and old brand names
+    python3 tools/check_bundle.py --repo             scan the files tracked by git for the listed words and old brand names
+    python3 tools/check_bundle.py --history [REV...] scan every added line and commit message in the git history (default: all refs)
+    python3 tools/check_bundle.py --staged           scan the staged changes (used by tools/hooks/pre-commit)
 
 Exit status 0 = every check passed, 1 = at least one failed (each failure is printed).
 
 What it checks
   1. structure   required files exist; nothing that must never ship (config.php, tests, databases, keys, source maps, dotfiles
                  other than .htaccess, node_modules, Python files).
-  2. words       the reserved terms of the release process (held ROT13-encoded below, so this file never spells them) plus the old brand names.
+  2. words       the private word list of the content hygiene scan (read at run time from a file outside the repository, see
+                 tools/wordlist.py, so no tracked file or commit spells it) plus the old brand names.
   3. secrets     private key blocks, live or test payment keys, fixed demo passwords, cloud and VCS tokens.
   4. .htaccess   the policy lines (CSP, headers, deny rules, caching) AND a small simulation of the rewrite rules against the real
                  bundle tree, to prove that lib/, config files, databases and dotfiles are denied. There is no Apache in the
@@ -19,7 +22,6 @@ What it checks
 from __future__ import annotations
 
 import argparse
-import codecs
 import hashlib
 import json
 import os
@@ -33,19 +35,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # --------------------------------------------------------------------------------------------------------------------------
-# Terms that must never ship. ROT13 on purpose: decoded at run time, never written out in this repository.
+# Terms that must never ship: the old brand names (built in) and a private list that lives outside this repository
+# (tools/wordlist.py). Nothing here spells the private list.
 # --------------------------------------------------------------------------------------------------------------------------
-_ROT = lambda s: codecs.decode(s, "rot13")  # noqa: E731
-RESERVED_TERMS = [  # (label, regex source after decoding)
-    ("reserved term 1", _ROT("cngrag")),
-    ("reserved term 2", _ROT("tenpr") + r"[\s_-]*" + _ROT("erynl")),
-    ("reserved term 3", _ROT("pynvz")),
-]
-OLD_BRAND_TERMS = [
-    ("old brand 1", _ROT("hpf") + r"[\s_-]*" + _ROT("evqrf")),
-    ("old brand 2", r"\b" + _ROT("hp") + r"[\s_-]+" + _ROT("fbyhgvbaf")),
-]
-WORD_PATTERNS = [(label, re.compile(src.encode(), re.I)) for label, src in RESERVED_TERMS + OLD_BRAND_TERMS]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import wordlist  # noqa: E402
+
+WORD_PATTERNS, TERMS_SOURCE = wordlist.load_patterns()
+REQUIRE_TERMS = wordlist.require_terms()
 
 SECRET_PATTERNS = [
     ("PEM private key or certificate block", re.compile(rb"-----BEGIN [A-Z ]+-----")),
@@ -57,7 +54,7 @@ SECRET_PATTERNS = [
     ("AWS access key", re.compile(rb"\bAKIA[0-9A-Z]{16}\b")),
     ("GitHub token", re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{20,}")),
     ("Slack token", re.compile(rb"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
-    ("placeholder payment handle of the old brand", re.compile(b"\\$" + _ROT("hpfevqrf").encode(), re.I)),
+    ("placeholder payment handle of the old brand", re.compile(rb"\$U[C]S[R]ides", re.I)),
 ]
 
 REQUIRED_FILES = [
@@ -83,7 +80,7 @@ EXPECTED_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe
                 "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; "
                 "frame-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'")
 
-SKIP_REPO_FILES = {"docs/DISCLOSURE_CHECKLIST.md"}
+SKIP_REPO_FILES: set[str] = set()
 SKIP_REPO_NAMES = {"package-lock.json"}
 BINARY_EXT = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff", ".woff2", ".ttf", ".zip", ".pdf"}
 
@@ -428,9 +425,10 @@ def check_bundle(root: Path, zip_path: Path | None, report: Report) -> None:
     check_structure(root, rels, report)
     check_manifest(root, rels, report)
     text_rels = [r for r in rels if r != "MANIFEST.json"]
+    terms_notice(report)
     n = scan(root, text_rels, WORD_PATTERNS, report, "words")
     if n == 0:
-        report.ok("words: no reserved term and no old brand name in %d bundle files" % len(text_rels))
+        report.ok("words: no listed word and no old brand name in %d bundle files" % len(text_rels))
     n = scan(root, text_rels, SECRET_PATTERNS, report, "secrets")
     if n == 0:
         report.ok("secrets: no key block, payment key, token or fixed password in %d bundle files" % len(text_rels))
@@ -439,13 +437,86 @@ def check_bundle(root: Path, zip_path: Path | None, report: Report) -> None:
         check_zip(root, zip_path, report)
 
 
+def terms_notice(report: Report) -> None:
+    """Say which word list ran. A missing private list is loud, and an error on a release machine (RB_REQUIRE_WORDLIST=1)."""
+    if TERMS_SOURCE is not None:
+        report.ok("words: " + wordlist.describe_source(TERMS_SOURCE))
+    elif REQUIRE_TERMS:
+        report.fail("words: " + wordlist.describe_source(None))
+    else:
+        print("WARN  words: " + wordlist.describe_source(None))
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True)
+
+
+def scan_diff_text(lines: list[bytes], where: str, report: Report, seen: set, budget: list[int]) -> None:
+    """Scan unified-diff output. Only added lines and commit messages are checked; hits name the commit and file, never the text."""
+    commit = ""
+    path = ""
+    for raw in lines:
+        if raw.startswith(b"commit:"):
+            commit = raw[7:].strip().decode()[:10]
+            path = "(commit message)"
+            continue
+        if raw.startswith(b"+++ "):
+            path = raw[4:].strip().decode("utf-8", "replace")
+            path = path[2:] if path.startswith("b/") else path
+            continue
+        if raw.startswith(b"--- ") or raw.startswith(b"@@") or raw.startswith(b"diff "):
+            continue
+        body = raw[1:] if raw.startswith(b"+") else (raw if path == "(commit message)" else None)
+        if body is None:
+            continue
+        for label, pat in WORD_PATTERNS:
+            if pat.search(body):
+                key = (commit, path, label)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if budget[0] > 0:
+                    budget[0] -= 1
+                    report.fail("%s: %s in %s %s" % (where, label, commit or "staged change", path))
+
+
+def check_history(revs: list[str], report: Report) -> None:
+    """Scan every added line and commit message reachable from REVS (default: all refs). Used before any push and before making the repository public."""
+    args = ["log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=commit:%H%n%B"]
+    args += revs if revs else ["--all"]
+    proc = _git(*args)
+    if proc.returncode != 0:
+        report.fail("history: git log failed: %s" % proc.stderr.decode("utf-8", "replace")[:200])
+        return
+    seen: set = set()
+    budget = [200]
+    scan_diff_text(proc.stdout.split(b"\n"), "history", report, seen, budget)
+    n = len(seen)
+    if n == 0:
+        report.ok("history: no listed word or old brand name in any added line or commit message")
+    else:
+        print("      %d (commit, file, term) combinations hit; rewrite the history before it is pushed or published" % n)
+
+
+def check_staged(report: Report) -> None:
+    proc = _git("diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-textconv")
+    if proc.returncode != 0:
+        report.fail("staged: git diff failed")
+        return
+    seen: set = set()
+    scan_diff_text(proc.stdout.split(b"\n"), "staged", report, seen, [50])
+    if not seen:
+        report.ok("staged: no listed word or old brand name in the staged changes")
+
+
 def check_repo(report: Report) -> None:
     out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True).stdout.decode()
     rels = [r for r in out.split("\0") if r and r not in SKIP_REPO_FILES and Path(r).name not in SKIP_REPO_NAMES
             and Path(r).suffix.lower() not in BINARY_EXT and (ROOT / r).is_file()]
+    terms_notice(report)
     n = scan(ROOT, rels, WORD_PATTERNS, report, "repo words")
     if n == 0:
-        report.ok("repo words: %d tracked files are free of the reserved terms and the old brand names" % len(rels))
+        report.ok("repo words: %d tracked files are free of the listed words and the old brand names" % len(rels))
 
 
 def main() -> int:
@@ -453,9 +524,20 @@ def main() -> int:
     ap.add_argument("dir", nargs="?", default=str(ROOT / "dist-hostinger"))
     ap.add_argument("--zip", help="also verify this zip against the bundle directory")
     ap.add_argument("--repo", action="store_true", help="scan git-tracked files instead of a bundle")
+    ap.add_argument("--history", nargs="*", metavar="REV", help="scan the added lines and commit messages of the git history (default: --all)")
+    ap.add_argument("--staged", action="store_true", help="scan the staged changes (pre-commit)")
+    ap.add_argument("--require-terms", action="store_true", help="fail when no private word list file is found")
     args = ap.parse_args()
+    global REQUIRE_TERMS
+    REQUIRE_TERMS = REQUIRE_TERMS or args.require_terms
     report = Report()
-    if args.repo:
+    if args.history is not None:
+        terms_notice(report)
+        check_history(args.history, report)
+    elif args.staged:
+        terms_notice(report)
+        check_staged(report)
+    elif args.repo:
         check_repo(report)
     else:
         check_bundle(Path(args.dir).resolve(), Path(args.zip).resolve() if args.zip else None, report)

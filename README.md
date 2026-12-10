@@ -108,7 +108,7 @@ tests/integration/run_config_matrix.sh    # demo off with nothing configured, de
 tests/integration/run_soak.sh 50 30       # 50 threads for 30 s: SQLite locking under concurrency
 tests/run_e2e.sh                          # Playwright specs at 390x844, 360x800 and 1280x800 (needs Playwright's Chromium)
 tests/run_bundle.sh                       # the built Hostinger bundle: policy checks, contract tests, service worker and CSP in a browser
-python3 tools/check_bundle.py --repo      # scan the tracked files for reserved terms (brand and content hygiene)
+python3 tools/check_bundle.py --repo      # content hygiene scan of the tracked files (plus --history and --staged; tools/install_hooks.sh turns on the git hooks)
 ```
 
 The contract tests use only the Python standard library and start their own PHP server on an isolated data directory.

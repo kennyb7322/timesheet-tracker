@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import * as api from '../api/client';
 import { KindBadge, Badge, PageLoader } from '../components/shared';
-import { paymentLabel } from './util';
+import { paymentLabel, canConfirmReceipt } from './util';
 import { formatMoney, formatDate } from '../format';
 import { InfoIcon } from '../icons';
 
@@ -11,6 +11,7 @@ const KINDS = ['ride', 'delivery', 'freight'];
 export default function DriverEarnings({ toast, goTab }) {
   const [stats, setStats] = useState(null);
   const [jobs, setJobs] = useState(null);
+  const [busyId, setBusyId] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -18,6 +19,16 @@ export default function DriverEarnings({ toast, goTab }) {
     api.drivingRides({ scope: 'past' }).then((r) => alive && setJobs(r.filter((x) => x.status === 'completed'))).catch(() => alive && setJobs([]));
     return () => { alive = false; };
   }, [toast]);
+
+  const received = async (id) => {
+    setBusyId(id);
+    try {
+      await api.payReceived(id);
+      toast('Marked as received. Thank you!', 'success');
+      setJobs((list) => list.map((j) => (j.id === id ? { ...j, payment_status: 'paid', payment_reference: 'driver-confirmed' } : j)));
+      api.earnings().then(setStats).catch(() => {});
+    } catch (e) { toast(e.message, 'error'); } finally { setBusyId(0); }
+  };
 
   if (!stats || !jobs) return <PageLoader label="Loading earnings" />;
   const byKind = stats.jobs_by_kind || {};
@@ -66,12 +77,17 @@ export default function DriverEarnings({ toast, goTab }) {
                 <div className="flex gap8 wrap items-center mb8"><KindBadge kind={r.kind} /><span className="muted small">{formatDate(r.completed_at || r.created_at)}</span></div>
                 <div className="small">{r.pickup_address}{r.dropoff_address ? ` to ${r.dropoff_address}` : ''}</div>
                 <div className="mt8"><Badge tone={pay.tone}>{pay.text}</Badge></div>
+                {canConfirmReceipt(r) && (
+                  <button type="button" className="btn btn-dark btn-sm mt8" onClick={() => received(r.id)} disabled={busyId === r.id}>
+                    I received the payment
+                  </button>
+                )}
               </div>
               <b className="money">{formatMoney(r.final_fare || r.fare_estimate)}</b>
             </div>
           );
         })}
-        <p className="muted small mt8">Cash and self-reported payments are unverified: the app cannot see them.</p>
+        <p className="muted small mt8">The app cannot see cash or Cash App, Venmo, PayPal and Zelle transfers. Those jobs count as paid once you confirm the money arrived.</p>
       </div>
     </div>
   );

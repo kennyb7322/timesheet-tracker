@@ -3,8 +3,9 @@ import * as api from '../../api/client';
 import { CustodyTimeline, PinCard, ConfirmSheet } from '../shared';
 import RelayPanel from './RelayPanel';
 import ProofViewer from './ProofViewer';
-import { copyText, shareOrCopy } from '../../clipboard';
-import { AlertIcon, ShareIcon, CopyIcon, LockIcon } from '../../icons';
+import TrackingLinkCard from './TrackingLinkCard';
+import { copyText } from '../../clipboard';
+import { AlertIcon, LockIcon } from '../../icons';
 import { formatDateTime } from '../../format';
 
 const SIZE_NAMES = { delivery: { small: 'Small', medium: 'Medium', large: 'Large' }, freight: { small: 'A few items', medium: 'Half a van', large: 'A full van' } };
@@ -15,7 +16,6 @@ export default function DeliveryExtras({ ride, onChange, onCancel, toast }) {
   const [rotating, setRotating] = useState(false);
   const [busy, setBusy] = useState(false);
   const delivery = ride.kind === 'delivery';
-  const link = ride.share_token ? `${window.location.origin}/?track=${ride.share_token}` : '';
   const open = ['requested', 'accepted', 'arriving', 'in_progress'].includes(ride.status);
   const events = ride.custody_events || [];
   const pickupDone = events.some((e) => e.type === 'pickup_verified');
@@ -23,12 +23,6 @@ export default function DeliveryExtras({ ride, onChange, onCancel, toast }) {
   const canRotate = !(door && pickupDone); // nothing left to rotate once a door delivery has been picked up
 
   const copy = async (text) => { const ok = await copyText(text); toast(ok ? 'Copied' : 'Could not copy', ok ? 'info' : 'error'); };
-  const copyLink = async () => { const ok = await copyText(link); toast(ok ? 'Tracking link copied' : 'Could not copy the link', ok ? 'info' : 'error'); };
-  const share = async () => {
-    const r = await shareOrCopy({ title: 'Track my delivery', text: 'Follow this delivery on RideshareB', url: link });
-    if (r === 'copied') toast('Tracking link copied', 'info');
-    else if (r === 'failed') toast('Could not share the link', 'error');
-  };
   const which = door ? 'pickup' : (pickupDone ? 'delivery' : 'both');
   const rotate = async () => {
     setBusy(true);
@@ -70,17 +64,7 @@ export default function DeliveryExtras({ ride, onChange, onCancel, toast }) {
 
       {delivery && <RelayPanel ride={ride} />}
 
-      {link && (
-        <div className="card">
-          <div className="card-title">Tracking link</div>
-          <p className="muted small mb8">Anyone with this link sees progress only: no PINs, no exact addresses.</p>
-          <p className="mono small link-box" data-testid="track-link">{link}</p>
-          <div className="flex gap8 mt8">
-            <button type="button" className="btn btn-dark btn-sm" onClick={copyLink}><CopyIcon style={{ width: 16, height: 16 }} /> Copy link</button>
-            <button type="button" className="btn btn-dark btn-sm" onClick={share}><ShareIcon style={{ width: 16, height: 16 }} /> Share</button>
-          </div>
-        </div>
-      )}
+      <TrackingLinkCard ride={ride} toast={toast} what={delivery ? 'delivery' : 'freight trip'} />
 
       <ProofViewer ride={ride} />
 

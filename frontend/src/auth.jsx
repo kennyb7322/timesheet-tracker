@@ -32,6 +32,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [bootError, setBootError] = useState('');
+  const [offlineSession, setOfflineSession] = useState(false);   // signed in on this device but the server cannot be reached
   const [notice, setNotice] = useState('');
   const [initialIntent] = useState(readIntent);
   const [intent, setIntentState] = useState(initialIntent);
@@ -46,6 +47,7 @@ export function AuthProvider({ children }) {
   const boot = useCallback(async () => {
     setLoading(true);
     setBootError('');
+    setOfflineSession(false);
     try {
       const i = initialIntent;
       if (i.paid && !api.getToken()) {
@@ -70,7 +72,8 @@ export function AuthProvider({ children }) {
         await silentDemo();
       }
     } catch (e) {
-      setBootError(e.message);
+      if (e.status === 0 && api.getToken()) setOfflineSession(true);   // keep the saved session; do not show a sign-in form
+      else setBootError(e.message);
     } finally {
       setLoading(false);
     }
@@ -107,9 +110,23 @@ export function AuthProvider({ children }) {
 
   const demoSignIn = useCallback(async (as) => {
     const pair = initialIntent.pair || api.getDemoPair();
-    const r = await api.demoLogin(as, pair || undefined);
-    api.setDemoPair(r.pair);
-    return startSession(r.token, r.user);
+    // Reuse a demo session that is still valid for this role (the shared demo pool is limited), else mint a throwaway account.
+    const saved = api.getDemoSession(as);
+    let token = null;
+    let u = null;
+    if (saved) {
+      u = await api.peekMe(saved.token);
+      if (u && u.is_demo) token = saved.token; else api.clearDemoSession(as);
+    }
+    if (!token) {
+      const r = await api.demoLogin(as, pair || undefined);
+      api.setDemoPair(r.pair);
+      api.setDemoSession(as, r.token);
+      token = r.token;
+      u = r.user;
+    }
+    setIntentState((cur) => ({ ...cur, as }));   // "Demo as driver" opens driver mode, "Demo as rider" the booking page
+    return startSession(token, u);
   }, [startSession, initialIntent]);
 
   const logout = useCallback(() => {
@@ -127,7 +144,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthCtx.Provider value={{
-      user, loading, bootError, notice, intent, clearIntent, retryBoot: boot,
+      user, loading, bootError, offlineSession, notice, intent, clearIntent, retryBoot: boot,
       login, signup, demoSignIn, logout, refresh, patchUser, startSession,
     }}>
       {children}

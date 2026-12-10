@@ -5,6 +5,7 @@ import { StarIcon } from '../../icons';
 import { formatMoney } from '../../format';
 
 const PRESETS = [0, 2, 5, 10];
+const STAR_WORDS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 
 // Stars, tip presets (0/2/5/10 or custom) and an optional comment. A tip is charged only before any payment exists.
 export default function RatingSheet({ ride, open, onClose, onRated, toast }) {
@@ -33,7 +34,7 @@ export default function RatingSheet({ ride, open, onClose, onRated, toast }) {
 
   return (
     <Sheet open={open} onClose={onClose} title={`Rate ${name}`}>
-      <div className="center mb12" role="radiogroup" aria-label="Rating">
+      <div className="stars" role="radiogroup" aria-label="Rating">
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} star${n > 1 ? 's' : ''}`} className="icon-btn"
             style={{ border: 'none', background: 'none', width: 48, height: 48, color: n <= stars ? 'var(--gold)' : 'var(--text-muted)' }} onClick={() => setStars(n)}>
@@ -41,6 +42,7 @@ export default function RatingSheet({ ride, open, onClose, onRated, toast }) {
           </button>
         ))}
       </div>
+      <p className="center muted small mb12" role="status">{stars} of 5 stars - {STAR_WORDS[stars]}</p>
       <div className="card-title">Add a tip (optional)</div>
       <div className="chip-grid mb12" role="group" aria-label="Tip amount">
         {PRESETS.map((p) => (

@@ -92,6 +92,7 @@ export default function TrackPage({ token }) {
         </>
       )}
       <p className="center muted small mt16"><a href="/">RideshareB</a> - Ride. Hire by the hour. Hand off deliveries.</p>
+      <p className="center muted small"><a href="/privacy.html" target="_blank" rel="noopener">Privacy</a></p>
     </main>
   );
 }

@@ -108,6 +108,7 @@ export default function AuthPage() {
 
         <p className="muted small mt16">
           We keep the minimum personal data needed to run your trips. You can delete your account at any time from Account.
+          {' '}<a href="/privacy.html" target="_blank" rel="noopener">Privacy notice</a>
         </p>
       </div>
     </main>

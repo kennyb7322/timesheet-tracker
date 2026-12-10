@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import * as api from '../api/client';
 import { useAuth } from '../auth';
 import { Segmented, PageLoader, KindBadge, StatusBadge, ScheduledBadge } from './shared';
 import BookingFlow from './BookingFlow';
 import RideTracking from './RideTracking';
 import InstallPrompt from '../pwa/InstallPrompt';
+import { pushLayer, popLayer } from '../nav';
 import { DeliveryBooking, FreightBooking } from '../booking';
 import { CarIcon, PackageIcon, TruckIcon, ChevronIcon } from '../icons';
 import { formatMoney } from '../format';
@@ -25,6 +26,7 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
   const [open, setOpen] = useState([]);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
+  const autoOpen = useRef(false);   // an automatic resume of a live trip is the first screen: Back leaves the app from there
 
   useEffect(() => { if (intent?.go) clearIntent?.(['go']); }, [intent?.go, clearIntent]);
 
@@ -42,11 +44,21 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
       const live = rides.filter((r) => OPEN.includes(r.status));
       setOpen(live);
       const nowRide = live.find((r) => !r.upcoming && !(r.status === 'requested' && r.scheduled_at));
-      if (nowRide && reload === 0 && !startGo) setRide(nowRide);
+      if (nowRide && reload === 0 && !startGo) { autoOpen.current = true; setRide(nowRide); }
     }).catch(() => {}).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRide, reload]);
+
+  const backToBooking = () => { setRide(null); setLoading(true); setReload((n) => n + 1); };
+  const backRef = useRef(backToBooking);
+  useEffect(() => { backRef.current = backToBooking; });
+  useEffect(() => {
+    if (!ride) return undefined;
+    if (autoOpen.current) { autoOpen.current = false; return undefined; }
+    const layer = pushLayer(() => backRef.current());   // Back from an opened trip returns to booking
+    return () => popLayer(layer);
+  }, [ride?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Opening a trip (or returning to booking) starts at the top of the screen.
   useEffect(() => { document.getElementById('main')?.scrollTo(0, 0); }, [ride?.id, loading]);
@@ -56,7 +68,7 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
   if (ride) {
     return (
       <RideTracking key={ride.id} ride={ride} toast={toast}
-        onBack={() => { setRide(null); setLoading(true); setReload((n) => n + 1); }} />
+        onBack={backToBooking} />
     );
   }
 

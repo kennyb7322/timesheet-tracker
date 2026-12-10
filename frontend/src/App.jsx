@@ -3,6 +3,7 @@ import { HealthProvider } from './health';
 import { AuthProvider, useAuth } from './auth';
 import { ToastProvider, Frame, PageLoader } from './components/shared';
 import AuthPage from './components/AuthPage';
+import OfflineScreen from './components/OfflineScreen';
 import Shell from './components/Shell';
 import TrackPage from './track/TrackPage';
 
@@ -12,8 +13,9 @@ function trackToken() {
 }
 
 function Gate() {
-  const { user, loading } = useAuth();
+  const { user, loading, offlineSession } = useAuth();
   if (loading) return <main className="app-main"><PageLoader label="Starting RideshareB" /></main>;
+  if (!user && offlineSession) return <OfflineScreen />;
   return user ? <Shell /> : <AuthPage />;
 }
 

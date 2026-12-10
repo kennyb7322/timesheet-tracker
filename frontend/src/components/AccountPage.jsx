@@ -110,6 +110,7 @@ export default function AccountPage({ toast }) {
           <li>Location is only used when you tap &quot;Use my location&quot;.</li>
           <li>No analytics, no third-party scripts, no tracking cookies.</li>
         </ul>
+        <p className="small mt8"><a href="/privacy.html" target="_blank" rel="noopener">Read the full privacy notice</a></p>
         {isDemo
           ? <p className="muted small mt12">Demo accounts and their data are removed automatically after 24 hours.</p>
           : <button type="button" className="btn btn-danger mt12" onClick={() => setDeleting(true)}>Delete my account</button>}

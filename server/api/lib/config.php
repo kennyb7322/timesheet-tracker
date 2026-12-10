@@ -30,6 +30,7 @@ function rb_cfg_defaults(): array
         'trust_proxy' => false,
         'trust_proxy_hops' => 1,
         'proof_quota_mb' => 1024,
+        'demo_max_live' => 300,
     ];
 }
 
@@ -56,6 +57,7 @@ function rb_cfg_env_map(): array
         'RB_TRUST_PROXY' => ['trust_proxy', 'bool'],
         'RB_TRUST_PROXY_HOPS' => ['trust_proxy_hops', 'int'],
         'RB_PROOF_QUOTA_MB' => ['proof_quota_mb', 'int'],
+        'RB_DEMO_MAX_LIVE' => ['demo_max_live', 'int'],
     ];
 }
 

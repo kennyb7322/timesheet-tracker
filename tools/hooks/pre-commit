@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Content hygiene scan of the staged changes. Turn on with tools/install_hooks.sh. Bypass only with a reason: git commit --no-verify
+ROOT="$(git rev-parse --show-toplevel)" || exit 0
+command -v python3 >/dev/null 2>&1 || exit 0
+python3 "$ROOT/tools/check_bundle.py" --staged || { echo "pre-commit: the staged changes contain a listed word or an old brand name (see above)." >&2; exit 1; }

@@ -11,6 +11,7 @@ import PaySheet from './tracking/PaySheet';
 import ReceiptSheet from './tracking/ReceiptSheet';
 import DemoAdvanceButton from './tracking/DemoAdvanceButton';
 import DeliveryExtras from './tracking/DeliveryExtras';
+import TrackingLinkCard from './tracking/TrackingLinkCard';
 import { rebookPayload } from './tracking/rebook';
 import { prefLabel } from '../prefs';
 import { payLabel, DEMO_PAY } from '../payments';
@@ -83,6 +84,7 @@ export default function RideTracking({ ride: initialRide, onBack, toast }) {
   const fare = Number(ride.final_fare || ride.fare_estimate);
   const rated = !!ride.my_rating || skipped;
   const paid = ride.payment_status === 'paid';
+  const reported = !paid && ride.payment_reference === 'reported';
   const canCancel = ['requested', 'accepted', 'arriving'].includes(ride.status) || (ride.status === 'in_progress' && !!ride.flag);
   const showStops = ride.stops_count > 0 && ride.status === 'in_progress';
 
@@ -113,6 +115,40 @@ export default function RideTracking({ ride: initialRide, onBack, toast }) {
       </div>
       <h1 className="section-title" role="status" aria-live="polite">{headline(ride)}</h1>
       {lost && <div className="reconnect" role="status">Reconnecting...</div>}
+
+      {ride.status === 'completed' && (
+        <div className="card" data-testid="completion-card">
+          <div className="center">
+            <CheckIcon style={{ width: 44, height: 44, color: 'var(--accent)' }} />
+            <h2 className="section-title mt8">{ride.kind === 'delivery' ? 'Delivered' : 'Trip complete'}</h2>
+            <p className="muted">Final fare {formatMoney(ride.final_fare)}</p>
+          </div>
+          <div className="divider" />
+          <div className="row-between">
+            <div><div className="pay-name">Rate your driver</div>
+              <div className="pay-sub">{ride.my_rating ? `You gave ${ride.my_rating.stars} star${ride.my_rating.stars > 1 ? 's' : ''}${ride.my_rating.tip ? ` and a ${formatMoney(ride.my_rating.tip)} tip` : ''}` : (skipped ? 'Skipped' : 'Stars and an optional tip')}</div></div>
+            {!rated && (
+              <div className="flex gap8">
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setSheet('rate')}>Rate</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSkipped(true)}>Skip</button>
+              </div>
+            )}
+            {rated && <CheckIcon style={{ width: 22, height: 22, color: 'var(--accent)' }} />}
+          </div>
+          <div className="divider" />
+          <div className="row-between">
+            <div><div className="pay-name">Payment</div>
+              <div className="pay-sub">{paid
+                ? `Paid with ${payLabel(ride.payment_method)}${ride.payment_reference === 'demo' ? ` - ${DEMO_PAY}` : ''}${ride.payment_reference === 'driver-confirmed' ? ' (confirmed by your driver)' : ''}`
+                : reported
+                  ? `${payLabel(ride.payment_method)} - waiting for your driver to confirm`
+                  : `${payLabel(ride.payment_method)}${demo && ride.payment_method !== 'cash' ? ` - ${DEMO_PAY}` : ''}${rated ? '' : ' - rate first to include a tip'}`}</div></div>
+            {paid ? <CheckIcon style={{ width: 22, height: 22, color: 'var(--accent)' }} />
+              : <button type="button" className="btn btn-primary btn-sm" onClick={() => setSheet('pay')}>{reported ? 'Details' : `Pay ${formatMoney(fare + Number(ride.tip || 0))}`}</button>}
+          </div>
+          <button type="button" className="btn btn-ghost mt16" onClick={() => setSheet('receipt')}><ReceiptIcon style={{ width: 18, height: 18 }} /> View receipt</button>
+        </div>
+      )}
 
       <div className="card">
         <MilestoneBar milestones={ride.milestones} milestone={ride.milestone} />
@@ -201,37 +237,8 @@ export default function RideTracking({ ride: initialRide, onBack, toast }) {
         {hourly && !ride.final_fare && <p className="muted small">Hires are billed for time used, never more than this.</p>}
       </div>
 
+      {ride.kind === 'ride' && open && ride.status !== 'requested' && <TrackingLinkCard ride={ride} toast={toast} what="trip" title="Share your trip" />}
       {ride.kind !== 'ride' && <DeliveryExtras ride={ride} onChange={setRide} onCancel={canCancel ? () => setSheet('cancel') : undefined} toast={toast} />}
-
-      {ride.status === 'completed' && (
-        <div className="card">
-          <div className="center">
-            <CheckIcon style={{ width: 44, height: 44, color: 'var(--accent)' }} />
-            <h2 className="section-title mt8">{ride.kind === 'delivery' ? 'Delivered' : 'Trip complete'}</h2>
-            <p className="muted">Final fare {formatMoney(ride.final_fare)}</p>
-          </div>
-          <div className="divider" />
-          <div className="row-between">
-            <div><div className="pay-name">1. Rate your driver</div>
-              <div className="pay-sub">{ride.my_rating ? `You gave ${ride.my_rating.stars} star${ride.my_rating.stars > 1 ? 's' : ''}${ride.my_rating.tip ? ` and a ${formatMoney(ride.my_rating.tip)} tip` : ''}` : (skipped ? 'Skipped' : 'Stars and an optional tip')}</div></div>
-            {!rated && (
-              <div className="flex gap8">
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => setSheet('rate')}>Rate</button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSkipped(true)}>Skip</button>
-              </div>
-            )}
-            {rated && <CheckIcon style={{ width: 22, height: 22, color: 'var(--accent)' }} />}
-          </div>
-          <div className="divider" />
-          <div className="row-between">
-            <div><div className="pay-name">2. Payment</div>
-              <div className="pay-sub">{paid ? `Paid with ${payLabel(ride.payment_method)}${ride.payment_reference === 'demo' ? ` - ${DEMO_PAY}` : ''}${ride.payment_reference === 'self-reported' ? ' (self-reported)' : ''}` : (rated ? `${payLabel(ride.payment_method)}${demo && ride.payment_method !== 'cash' ? ` - ${DEMO_PAY}` : ''}` : 'Rate or skip first, so a tip is included')}</div></div>
-            {paid ? <CheckIcon style={{ width: 22, height: 22, color: 'var(--accent)' }} />
-              : <button type="button" className="btn btn-primary btn-sm" disabled={!rated} onClick={() => setSheet('pay')}>Pay {formatMoney(fare + Number(ride.tip || 0))}</button>}
-          </div>
-          <button type="button" className="btn btn-ghost mt16" onClick={() => setSheet('receipt')}><ReceiptIcon style={{ width: 18, height: 18 }} /> View receipt</button>
-        </div>
-      )}
 
       {open && (
         <div className="col gap8">

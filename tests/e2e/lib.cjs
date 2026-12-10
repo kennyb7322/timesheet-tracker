@@ -173,4 +173,26 @@ async function finish(name) {
   process.exit(failures.length ? 1 : 0);
 }
 
-module.exports = { contrastIssues, BASE, VIEWPORT, TAG, ok, step, sleep, api, demoUser, randomPair, openPage, shot, a11y, smallTargets, unlabelled, hOverflow, bigJpeg, money, finish, launch };
+// Words that must not appear on a page: the old brand names (built in, written so this file does not match itself) plus the private
+// list read from a file outside the repository (same lookup order and format as tools/wordlist.py).
+function forbiddenPatterns() {
+  const os = require('node:os');
+  const root = path.join(__dirname, '..', '..');
+  const cands = [process.env.RB_WORDLIST_FILE, path.join(root, '.wordlist.local'),
+    path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'rideshareb', 'wordlist.txt')].filter(Boolean);
+  const pats = [/\bU[C]S[\s_-]*R[i]des/i, /\bU[C][\s_-]+S[o]lutions/i];
+  for (const f of cands) {
+    let text;
+    try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+    if (!lines.length) continue;
+    for (const l of lines) {
+      const src = l.startsWith('re:') ? l.slice(3).trim() : l.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s_-]*');
+      pats.push(new RegExp(src, 'i'));
+    }
+    break;
+  }
+  return pats;
+}
+
+module.exports = { forbiddenPatterns, contrastIssues, BASE, VIEWPORT, TAG, ok, step, sleep, api, demoUser, randomPair, openPage, shot, a11y, smallTargets, unlabelled, hOverflow, bigJpeg, money, finish, launch };

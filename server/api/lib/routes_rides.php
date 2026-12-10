@@ -355,6 +355,8 @@ function rb_register_routes_rides(): void
         }
         $id = $p['id'];
         rb_ride_tick($id);
+        $acceptKey = rb_key16('u' . $user['id']);
+        rb_rate_peek('accept_day', 60, 86400, $acceptKey, 'You have reached the daily limit of accepted jobs. Try again tomorrow.');
         rb_tx(function () use ($user, $id, $vehicleId) {
             $r = rb_ride_load($id, false);
             if (!$r) rb_fail(404, 'Ride not found');
@@ -381,6 +383,7 @@ function rb_register_routes_rides(): void
             }, 'The ride just changed. Please retry.');
             rb_event_add((int)$r['id'], 'accepted', $me, 'driver', '', false, $now);
         });
+        rb_rate_hit('accept_day', 60, 86400, $acceptKey);      // counted after the commit: only jobs actually taken
         return rb_ride_response($id, $user, 'involved');
     });
 

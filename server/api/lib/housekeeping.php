@@ -12,7 +12,8 @@ function rb_housekeeping(): void
     $now = rb_now();
     $n = rb_exec("UPDATE meta SET v=? WHERE k='last_housekeeping' AND CAST(v AS INTEGER) < ?", [(string)$now, $now - 3600]);
     if ($n !== 1) return;
-    rb_exec('DELETE FROM rate_limits WHERE window_start < ?', [$now - 2 * 86400]);
+    rb_exec("DELETE FROM rate_limits WHERE window_start < ? AND bucket != 'login_ok'", [$now - 2 * 86400]);
+    rb_exec("DELETE FROM rate_limits WHERE window_start < ? AND bucket = 'login_ok'", [$now - (RB_LOGIN_FAMILIAR_DAYS + 1) * 86400]);   // familiar sign-in sources
     rb_exec("DELETE FROM pin_attempts WHERE ride_id IN (SELECT id FROM rides WHERE status IN ('completed','cancelled') AND COALESCE(completed_at, cancelled_at, updated_at) < ?)", [$now - 2 * 86400]);
     // proof photos: 30 days after completion (24 h for demo partitions)
     $rows = rb_all("SELECT id, proof_file FROM rides WHERE proof_file IS NOT NULL AND completed_at IS NOT NULL AND

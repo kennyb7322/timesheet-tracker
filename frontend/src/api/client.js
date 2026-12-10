@@ -49,6 +49,24 @@ export function findReturnToken() {
   return null;
 }
 
+// A demo session still valid for a role is reused by "Demo as ..." instead of minting another throwaway account (the pool is shared).
+const demoKey = (as) => `rb_demo_session.${as}`;
+export const getDemoSession = (as) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(demoKey(as)) || 'null');
+    return v && typeof v.token === 'string' && Date.now() - v.at < 20 * 3600 * 1000 ? v : null;
+  } catch { return null; }
+};
+export const setDemoSession = (as, token) => { try { localStorage.setItem(demoKey(as), JSON.stringify({ token, at: Date.now() })); } catch { /* ignore */ } };
+export const clearDemoSession = (as) => { try { localStorage.removeItem(demoKey(as)); } catch { /* ignore */ } };
+// Is this token still good? Never touches the stored session or the unauthorized handler.
+export async function peekMe(token) {
+  try {
+    const res = await fetch(`${BASE}/auth/me`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'X-RB-Authorization': `Bearer ${token}` } });
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+
 export const getDemoPair = () => { try { return localStorage.getItem('rb_demo_pair') || ''; } catch { return ''; } };
 export const setDemoPair = (p) => { try { if (p) localStorage.setItem('rb_demo_pair', p); } catch { /* ignore */ } };
 
@@ -153,6 +171,7 @@ export async function fetchProof(id) {
 export const rateRide = (id, stars, tip = 0, comment = '') => post(`/rides/${id}/rate`, { stars, tip, ...(comment ? { comment } : {}) });
 export const receipt = (id) => get(`/rides/${id}/receipt`);
 export const payRide = (id, method) => post(`/rides/${id}/pay`, method ? { method } : {});
+export const payReceived = (id) => post(`/rides/${id}/pay/received`, {});
 export const confirmPay = (id, body = {}, extra) => post(`/rides/${id}/pay/confirm`, body, extra);
 export const paymentMethods = () => get('/payments/methods', null, { public: true });
 export const paymentHistory = () => get('/payments/history');

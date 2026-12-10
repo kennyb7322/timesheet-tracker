@@ -520,22 +520,24 @@ class TestDrivers(unittest.TestCase):
     def test_nearby(self):
         lat, lng = rand_coords()
         near = new_driver(lat=lat + 0.01, lng=lng + 0.01, name="Marta Gonzalez")
-        far = new_driver(lat=lat + 0.2, lng=lng + 0.2, tier="cargo")
+        far = new_driver(lat=lat + 0.1, lng=lng + 0.1, tier="cargo", name="Carlo Vanderbilt")
         rider = new_user()
         r = rider.get("/rides/nearby?lat=%s&lng=%s" % (lat, lng))
         self.assertEqual(r.status, 200, r)
-        mine = {x["id"]: x for x in r.json}
-        self.assertIn(near.user["id"], mine)
-        d = mine[near.user["id"]]
-        self.assertEqual(d["name"], "Marta G.")
+        mine = {x["name"]: x for x in r.json}
+        self.assertIn("Marta G.", mine)
+        d = mine["Marta G."]
         self.assertEqual(d["vehicle"]["plate"], "")
         self.assertEqual(set(d), {"id", "name", "rating", "rating_count", "avatar_color", "lat", "lng", "hourly_rate", "eta_min", "distance_mi", "vehicle", "is_demo"})
-        self.assertEqual(round(d["lat"], 3), d["lat"])
+        self.assertRegex(d["id"], r"^h[0-9a-f]{20}$", "an opaque handle, never the account id")
+        self.assertNotEqual(d["id"], near.user["id"])
+        self.assertEqual(round(d["lat"], 2), d["lat"], "positions snap to a grid of about a kilometre")
+        self.assertEqual(round(d["lng"], 2), d["lng"])
         self.assertEqual(d["eta_min"], max(2, int(d["distance_mi"] / 0.4 + 0.5)), "half-up rounding like PHP round()")
-        self.assertNotIn(rider.user["id"], mine)
-        cargo = [x["id"] for x in rider.get("/rides/nearby?lat=%s&lng=%s&tier=cargo" % (lat, lng)).json]
-        self.assertIn(far.user["id"], cargo)
-        self.assertNotIn(near.user["id"], cargo)
+        self.assertNotIn("Test U.", mine)
+        cargo = [x["name"] for x in rider.get("/rides/nearby?lat=%s&lng=%s&tier=cargo" % (lat, lng)).json]
+        self.assertIn("Carlo V.", cargo)
+        self.assertNotIn("Marta G.", cargo)
         # nearest first; at most 20; simulated demo drivers are anchored around the query point
         dist = [x["distance_mi"] for x in r.json]
         self.assertEqual(dist, sorted(dist))
@@ -546,21 +548,21 @@ class TestDrivers(unittest.TestCase):
         self.assertEqual(rider.get("/rides/nearby?lat=95&lng=0").status, 422)
         # stale drivers are omitted
         with server_config(now_offset=400):
-            ids = [x["id"] for x in rider.get("/rides/nearby?lat=%s&lng=%s" % (lat, lng)).json]
-        self.assertNotIn(near.user["id"], ids)
+            names = [x["name"] for x in rider.get("/rides/nearby?lat=%s&lng=%s" % (lat, lng)).json]
+        self.assertNotIn("Marta G.", names)
 
     def test_nearby_partition(self):
         a, b = Client(), Client()
         a.demo_login("driver")
         b.demo_login("rider")        # different pair
         a.post("/drivers/online", {"is_online": True, "lat": 11.0, "lng": 22.0})
-        ids = [x["id"] for x in b.get("/rides/nearby?lat=11.0&lng=22.0").json]
-        self.assertNotIn(a.user["id"], ids, "other demo pairs never see each other")
+        names = [x["name"] for x in b.get("/rides/nearby?lat=11.0&lng=22.0").json]
+        self.assertNotIn("Demo D.", names, "other demo pairs never see each other")
         real = new_user().get("/rides/nearby?lat=11.0&lng=22.0").json
-        self.assertNotIn(a.user["id"], [x["id"] for x in real], "real users never see throwaway demo drivers")
+        self.assertNotIn("Demo D.", [x["name"] for x in real], "real users never see throwaway demo drivers")
         c = Client()
         c.demo_login("rider", pair=a.pair)
-        self.assertIn(a.user["id"], [x["id"] for x in c.get("/rides/nearby?lat=11.0&lng=22.0").json], "same pair sees each other")
+        self.assertIn("Demo D.", [x["name"] for x in c.get("/rides/nearby?lat=11.0&lng=22.0").json], "same pair sees each other")
 
 
 # ======================================================================================================
@@ -795,7 +797,7 @@ class TestAcceptAndVisibility(unittest.TestCase):
         self.assertEqual((j["status"], j["driver_id"], j["custodian_id"], j["milestone"]), ("accepted", d.user["id"], d.user["id"], "authorized"))
         self.assertEqual(j["driver"]["vehicle"]["plate"], "ABC123", "the accepted driver sees their own vehicle snapshot")
         self.assertEqual([l["status"] for l in j["legs"]], ["active"])
-        self.assertEqual(j["rider"]["name"], "Test User")
+        self.assertEqual(j["rider"]["name"], "Test", "a first name only until the driver has arrived")
         self.assertEqual(j["driver"]["current_lat"], 0.0, "involved view never exposes a position")
         # second accept loses with 409
         r = new_driver().post("/rides/%d/accept" % rid)
@@ -855,9 +857,15 @@ class TestAcceptAndVisibility(unittest.TestCase):
         self.assertEqual(rider.get("/rides/%d" % ride["id"]).json["pickup_address"], "500 Mission St, Apt 4, San Francisco, CA")
         # after accept: exact pickup and drop-off and contact only for the custodian
         acc = d.post("/rides/%d/accept" % ride["id"]).json
-        self.assertEqual((acc["pickup_address"], acc["dropoff_address"], acc["notes"]), ("500 Mission St, Apt 4, San Francisco, CA", "1 Hacker Way, Menlo Park, CA", "Gate code 1234"))
-        self.assertEqual(acc["rider"]["phone"], "+14155550199")
-        self.assertEqual(acc["share_contact_phone"], "+14155550000")
+        # on the way: the exact pickup (to get there), the drop-off as an area, no notes, no stops, no phone numbers
+        self.assertEqual((acc["pickup_address"], acc["dropoff_address"], acc["notes"]), ("500 Mission St, Apt 4, San Francisco, CA", "Menlo Park, CA", ""))
+        self.assertEqual((acc["rider"]["phone"], acc["share_contact_phone"], acc["share_contact_name"], acc["stops"]), ("", "", "", []))
+        # once the driver has arrived: everything the trip needs
+        arr = d.post("/rides/%d/status" % ride["id"], {"status": "arriving"}).json
+        self.assertEqual((arr["pickup_address"], arr["dropoff_address"], arr["notes"]), ("500 Mission St, Apt 4, San Francisco, CA", "1 Hacker Way, Menlo Park, CA", "Gate code 1234"))
+        self.assertEqual(arr["rider"]["phone"], "+14155550199")
+        self.assertEqual(arr["rider"]["name"], "Dana Kim")
+        self.assertEqual(arr["share_contact_phone"], "+14155550000")
         # other drivers can no longer see it
         self.assertEqual(d2.get("/rides/%d" % ride["id"]).status, 404)
         self.assertEqual(new_user().get("/rides/%d" % ride["id"]).status, 404)
@@ -1411,9 +1419,17 @@ class TestPaymentFlow(unittest.TestCase):
             self.assertEqual(sorted(hist), sorted([("cashapp", "failed"), ("venmo", "failed"), ("zelle", "failed"), ("paypal", "pending")]))
             self.assertEqual(rider.post("/rides/%d/pay" % ride["id"], {"method": "stripe"}).status, 422)
             c = rider.post("/rides/%d/pay/confirm" % ride["id"])
-            self.assertEqual((c.status, c.json["payment_status"], c.json["method"]), (200, "paid", "paypal"))
+            self.assertEqual((c.status, c.json["payment_status"], c.json["method"], c.json["reported"]), (200, "pending", "paypal", True),
+                             "the rider's 'I paid' is only a report: the money cannot be verified")
             j = rider.get("/rides/%d" % ride["id"]).json
-            self.assertEqual((j["payment_status"], j["payment_reference"], j["payment_method"]), ("paid", "self-reported", "paypal"))
+            self.assertEqual((j["payment_status"], j["payment_reference"], j["payment_method"]), ("pending", "reported", "paypal"))
+            self.assertEqual(d.get("/drivers/earnings").json["paid_trips"], 0, "an unverified report is not earnings")
+            self.assertEqual(rider.post("/rides/%d/pay/received" % ride["id"]).status, 404, "only a driver of the trip can confirm receipt")
+            rec = d.post("/rides/%d/pay/received" % ride["id"])
+            self.assertEqual((rec.status, rec.json["payment_status"]), (200, "paid"))
+            j = rider.get("/rides/%d" % ride["id"]).json
+            self.assertEqual((j["payment_status"], j["payment_reference"]), ("paid", "driver-confirmed"))
+            self.assertEqual(d.get("/drivers/earnings").json["paid_trips"], 1)
             self.assertEqual(rider.post("/rides/%d/pay/confirm" % ride["id"]).status, 200)
             self.assertEqual(rider.post("/rides/%d/pay" % ride["id"], {"method": "cash"}).json["payment_status"], "paid", "already paid: nothing changes")
             # confirm without starting
@@ -1528,15 +1544,28 @@ class TestRateLimits(unittest.TestCase):
             self.assertTrue(0 < int(r.headers["retry-after"]) <= 600)
             self.assertEqual(Client(xff=self.ip()).login("nobody-y@example.com", "wrong-wrong").status, 401, "another client address is unaffected")
 
-    def test_per_email_failures_across_rotating_addresses(self):
+    def test_email_lockout_is_per_address_not_per_email(self):
         with server_config(rate_limit_scale=1, trust_proxy=True, now_offset=self.window()):
             victim = new_user()
+            attacker = "192.0.2.50"
             for i in range(10):
-                r = Client(xff="192.0.2.%d" % (i + 1)).login(victim.email, "wrong-wrong-%d" % i)
-                self.assertEqual(r.status, 401, i)
-            blocked = Client(xff="192.0.2.200").login(victim.email, victim.password)
-            self.assertEqual(blocked.status, 429, "the per-email limiter applies before the password is verified, even for the right password")
-            self.assertIn("retry-after", blocked.headers)
+                self.assertEqual(Client(xff=attacker).login(victim.email, "wrong-wrong-%d" % i).status, 401, i)
+            r = Client(xff=attacker).login(victim.email, victim.password)
+            self.assertEqual(r.status, 429, "the source of the failures is locked, even with the right password")
+            self.assertIn("retry-after", r.headers)
+            ok = Client(xff="192.0.2.200").login(victim.email, victim.password)
+            self.assertEqual(ok.status, 200, "the owner, from another address, is not locked out by someone else's failures")
+
+    def test_failures_spread_over_many_addresses_never_block_a_familiar_one(self):
+        with server_config(rate_limit_scale=1, trust_proxy=True, now_offset=self.window()):
+            victim = new_user()
+            home = "198.51.100.7"
+            self.assertEqual(Client(xff=home).login(victim.email, victim.password).status, 200)
+            for i in range(60):
+                self.assertEqual(Client(xff="203.0.113.%d" % (i + 1)).login(victim.email, "wrong-wrong-%d" % i).status, 401, i)
+            stranger = Client(xff="203.0.113.200").login(victim.email, victim.password)
+            self.assertEqual(stranger.status, 429, "an unfamiliar address is slowed once 60 failures came in within the hour")
+            self.assertEqual(Client(xff=home).login(victim.email, victim.password).status, 200, "an address that has logged in before is never refused for others' failures")
 
     def test_untrusted_forwarded_header_cannot_dodge_limits(self):
         with server_config(rate_limit_scale=1, trust_proxy=False, now_offset=self.window()):
@@ -1579,8 +1608,8 @@ class TestRateLimits(unittest.TestCase):
             self.assertEqual(codes[120], 429)
             n = Client(xff=self.ip())
             n.signup()
-            codes = [n.get("/rides/nearby").status for _ in range(61)]
-            self.assertEqual((codes[59], codes[60]), (200, 429))
+            codes = [n.get("/rides/nearby").status for _ in range(11)]
+            self.assertEqual((codes[9], codes[10]), (200, 429), "a sweep of the map is slow: 10 a minute")
 
     def test_password_check_failures_are_limited(self):
         with server_config(rate_limit_scale=1, trust_proxy=True, now_offset=self.window()):
@@ -1711,7 +1740,9 @@ class TestDemoAccounts(unittest.TestCase):
         self.assertEqual(dl["handoff_instructions"], "", "PINs hint only visible after accepting")
         acc = d.post("/rides/%d/accept" % dl["id"])
         self.assertEqual(acc.status, 200, acc)
-        self.assertRegex(acc.json["handoff_instructions"], r"^Demo - pickup PIN \d{4}, delivery PIN \d{4}$")
+        self.assertEqual(acc.json["handoff_instructions"], "", "released once the driver has arrived at the pickup")
+        arr = d.post("/rides/%d/status" % dl["id"], {"status": "arriving"})
+        self.assertRegex(arr.json["handoff_instructions"], r"^Demo - pickup PIN \d{4}, delivery PIN \d{4}$")
         sched = next((i for i in items if i["kind"] == "ride"), None)
         if sched:
             self.assertTrue(sched["scheduled_time"].endswith("Z") and sched["scheduled_at"])

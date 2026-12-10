@@ -31,7 +31,8 @@ export default function ReceiptSheet({ rideId, open, onClose }) {
           <div className="row-between"><span className="muted">Payment</span><span>{data.payment_label} - {data.payment_status}</span></div>
           {data.paid_amount > 0 && <div className="row-between mt8"><span className="muted">Paid</span><b className="money">${Number(data.paid_amount).toFixed(2)}</b></div>}
           {data.demo && <p className="demo-note mt12"><b>{DEMO_PAY}.</b> This receipt is for a simulated payment.</p>}
-          {data.payment_reference === 'self-reported' && <p className="muted small mt8">Self-reported payment (unverified).</p>}
+          {data.payment_reference === 'reported' && <p className="muted small mt8">You said you paid. Your driver confirms when the money arrives.</p>}
+          {data.payment_reference === 'driver-confirmed' && <p className="muted small mt8">Receipt confirmed by your driver.</p>}
         </div>
       )}
     </Sheet>

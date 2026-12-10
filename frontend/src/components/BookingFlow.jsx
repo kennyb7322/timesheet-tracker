@@ -2,13 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import * as api from '../api/client';
 import { useAuth } from '../auth';
 import { useHealth } from '../health';
-import { MapView, Segmented, Stepper, Toggle, Field, FareBreakdown, Spinner } from './shared';
+import { MapView, Segmented, Stepper, Toggle, Field, FareBreakdown, Spinner, Collapsible } from './shared';
 import {
   PlaceField, StopsEditor, SchedulePicker, DistanceField, PreferenceChips, PayMethodPicker, FindCar,
   useQuoteSet, validateSchedule, scheduleToIso,
 } from './booking';
 import { DEFAULT_CENTER } from '../places';
-import { loadPrefs, savePrefs } from '../prefs';
+import { loadPrefs, savePrefs, prefLabel } from '../prefs';
+import { payLabel } from '../payments';
 import { formatMoney, DEMO_COPY } from '../format';
 import { CarIcon, UsersIcon, CrownIcon, PinIcon } from '../icons';
 
@@ -113,17 +114,26 @@ export default function BookingFlow({ onBooked, toast }) {
   const quoteError = current?.error || '';
 
   const scheduleError = when ? validateSchedule(when) : '';
+  // Each problem knows which part of the form fixes it, so the hint under the Request button can take you there.
   const problems = [];
-  if (!pickup.address.trim()) problems.push('Add a pickup address.');
-  if (!hourly && !dropoff.address.trim()) problems.push('Add a destination.');
-  if (!distanceOk) problems.push('Enter an estimated distance between 0.5 and 500 miles.');
-  if (scheduleError) problems.push(scheduleError);
-  if (!consent) problems.push('Please confirm the consent line to continue.');
-  if (quoteError) problems.push(quoteError);
-  if (!quote && !quoteError && distanceOk) problems.push('Working out your price...');
+  if (!pickup.address.trim()) problems.push({ text: 'Add a pickup address.', at: 'bk-where' });
+  if (!hourly && !dropoff.address.trim()) problems.push({ text: 'Add a destination.', at: 'bk-where' });
+  if (!distanceOk) problems.push({ text: 'Enter an estimated distance between 0.5 and 500 miles.', at: 'bk-where' });
+  if (scheduleError) problems.push({ text: scheduleError, at: 'bk-when' });
+  if (!consent) problems.push({ text: 'Please confirm the consent line to continue.', at: 'bk-consent' });
+  if (quoteError) problems.push({ text: quoteError, at: 'bk-review' });
+  if (!quote && !quoteError && distanceOk) problems.push({ text: 'Working out your price...', at: 'bk-review' });
+
+  const goTo = (id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+    el.querySelector('input:not([type="hidden"]), textarea, select, button')?.focus({ preventScroll: true });
+  };
 
   const submit = async () => {
-    if (problems.length) { toast(problems[0], 'error'); return; }
+    if (problems.length) { toast(problems[0].text, 'error'); goTo(problems[0].at); return; }
     setSubmitting(true);
     try {
       const body = {
@@ -157,16 +167,16 @@ export default function BookingFlow({ onBooked, toast }) {
   const mapDropoff = !hourly && dropoff.address.trim() ? { lat: dropoff.lat, lng: dropoff.lng } : null;
   const mapStops = filledStops.map((s) => ({ lat: s.lat, lng: s.lng }));
 
+  const prefSummary = prefs.length ? `${prefs.length} chosen` : 'None';
+  const shareSummary = `${sharePhone ? 'Phone shared' : 'Phone private'}${contact.name.trim() ? `, contact ${contact.name.trim().split(' ')[0]}` : ''}`;
+  const carSummary = preferred ? `${preferred.name}'s car` : `${drivers.length} nearby`;
+
   return (
     <div>
-      <MapView center={DEFAULT_CENTER} pickup={pickupKnown ? pickup : undefined} dropoff={mapDropoff} stops={mapStops}
-        drivers={drivers} selectedDriverId={preferred?.id} badge={`${drivers.length} car${drivers.length === 1 ? '' : 's'} nearby`} />
-
-      <div className="mt16" />
       <Segmented label="Trip type" value={mode} onChange={setMode}
         options={[{ value: 'dropoff', label: 'Single trip' }, { value: 'hourly', label: 'Hire by the hour' }]} />
 
-      <div className="card">
+      <div className="card" id="bk-where">
         <div className="card-title">Where</div>
         <PlaceField label="Pickup" value={pickup} onChange={setPickup} placeholder="Street address or pick a place" recent={recent} locate
           hint="Type an address, pick a place, or use your location." />
@@ -179,7 +189,7 @@ export default function BookingFlow({ onBooked, toast }) {
         <StopsEditor stops={stops} onChange={setStops} recent={recent} />
       </div>
 
-      <div className="card">
+      <div className="card" id="bk-when">
         <div className="card-title">When</div>
         <SchedulePicker value={when} onChange={setWhen} />
         {hourly && (
@@ -193,10 +203,13 @@ export default function BookingFlow({ onBooked, toast }) {
         )}
       </div>
 
-      <div className="card">
-        <div className="card-title">Find a car (optional)</div>
+      <MapView center={DEFAULT_CENTER} pickup={pickupKnown ? pickup : undefined} dropoff={mapDropoff} stops={mapStops} compact
+        drivers={drivers} selectedDriverId={preferred?.id} badge={`${drivers.length} car${drivers.length === 1 ? '' : 's'} nearby`} />
+      <div className="mt16" />
+
+      <Collapsible title="Find a car (optional)" summary={carSummary} open={!!preferred}>
         <FindCar drivers={drivers} loading={!driversLoaded} selectedId={preferred?.id} onSelect={pickDriver} hourly={hourly} demo={demo} />
-      </div>
+      </Collapsible>
 
       <div className="card">
         <div className="card-title">Choose your ride</div>
@@ -225,38 +238,28 @@ export default function BookingFlow({ onBooked, toast }) {
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-title">Ride preferences</div>
+      <Collapsible title="Ride preferences and notes" summary={prefs.length ? prefs.slice(0, 2).map(prefLabel).join(', ') + (prefs.length > 2 ? ` +${prefs.length - 2}` : '') : prefSummary}>
         <PreferenceChips kind="ride" selected={prefs} onChange={setPrefs} />
         <div className="mt12" />
         <Field as="textarea" label="Notes for your driver (optional)" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)}
           placeholder="Gate code, where to meet, anything helpful" hint={`${notes.length}/300`} />
-      </div>
+      </Collapsible>
 
-      <div className="card">
-        <div className="card-title">Sharing and consent</div>
-        <label className="check-row">
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>
-            <b>I agree to share my trip status with my driver.</b><br />
-            <span className="muted small">Your driver sees your trip status and, if you allow it, your phone number while the trip is live.</span>
-          </span>
-        </label>
-        <Toggle checked={sharePhone} onChange={setSharePhone} label="Share my phone with my driver" hint="Only while the trip is live." />
+      <Collapsible title="Phone and trusted contact" summary={shareSummary}>
+        <Toggle checked={sharePhone} onChange={setSharePhone} label="Share my phone with my driver" hint="Only once your driver has arrived, and only while the trip is live." />
         <div className="divider" />
         <div className="label">Trusted contact (optional)</div>
         <Field label="Contact name" value={contact.name} maxLength={60} onChange={(e) => setContact((c) => ({ ...c, name: e.target.value }))} autoComplete="off" />
         <Field label="Contact phone" type="tel" value={contact.phone} maxLength={24} onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))} autoComplete="off"
-          hint="Your driver can see this while the trip is live. We never contact them; share your tracking link yourself." />
-      </div>
+          hint="Your driver can see this once they have arrived. We never contact them. Once your trip is under way, use Share your trip to send them your tracking link." />
+      </Collapsible>
 
-      <div className="card">
-        <div className="card-title">Payment method</div>
+      <Collapsible title="Payment method" summary={payLabel(payMethod)}>
         <PayMethodPicker methods={methodList} value={payMethod} onChange={setPayChoice} />
         {demo && <p className="demo-note mt8"><b>Demo - no money moves.</b> Non-cash methods are simulated.</p>}
-      </div>
+      </Collapsible>
 
-      <div className="card">
+      <div className="card" id="bk-review">
         <div className="card-title">Review</div>
         {quote ? (
           <FareBreakdown lines={quote.lines} total={quote.total} label={hourly ? 'Maximum total' : 'Estimated total'}
@@ -265,6 +268,16 @@ export default function BookingFlow({ onBooked, toast }) {
           <p className="muted">{quoteError || 'Add your trip details to see the price.'}</p>
         )}
         {demo && <p className="demo-note mt8"><b>{DEMO_COPY}</b></p>}
+        <div className="divider" />
+        <div id="bk-consent">
+          <label className="check-row">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>
+              <b>I agree to share my trip status with my driver.</b><br />
+              <span className="muted small">Your driver sees your trip status and, once they have arrived and if you allow it, your phone number while the trip is live.</span>
+            </span>
+          </label>
+        </div>
       </div>
 
       <div className="sticky-bar">
@@ -274,7 +287,9 @@ export default function BookingFlow({ onBooked, toast }) {
             {submitting ? <Spinner label="Requesting" /> : (<><PinIcon style={{ width: 18, height: 18 }} />{when ? 'Schedule ' : 'Request '}{hourly ? 'hire' : 'ride'}</>)}
           </button>
         </div>
-        {problems.length > 0 && <p className="bar-hint" role="status">{problems[0]}</p>}
+        {problems.length > 0 && (
+          <button type="button" className="bar-hint" role="status" onClick={() => goTo(problems[0].at)}>{problems[0].text}<span className="bar-hint-go"> Fix it</span></button>
+        )}
       </div>
     </div>
   );

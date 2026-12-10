@@ -211,6 +211,9 @@ h1, h2, h3 { line-height: 1.2; }
   display: grid; place-items: center; color: var(--text-2); flex: none;
 }
 .icon-btn:active { transform: scale(0.93); }
+.pay-handle { font-size: 1.15rem; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.stars { display: flex; justify-content: center; gap: 2px; margin-bottom: 4px; }
+.stars .icon-btn { display: inline-grid; flex: none; }
 .icon-btn svg { width: 20px; height: 20px; }
 .mode-pill {
   min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--accent-soft); color: var(--accent);
@@ -316,6 +319,19 @@ textarea.input { resize: vertical; min-height: 76px; }
 .sticky-bar .bar-total b { display: block; font-size: 1.35rem; color: var(--text); }
 .sticky-bar .btn { flex: 1; }
 .sticky-bar .bar-hint { font-size: 0.8rem; color: var(--gold); margin-top: 6px; }
+.sticky-bar button.bar-hint { display: block; width: 100%; min-height: 44px; padding: 4px 0 0; margin-top: 2px; text-align: left; }
+.sticky-bar .bar-hint .bar-hint-go { text-decoration: underline; font-weight: 800; white-space: nowrap; }
+
+/* ---- Collapsible sections (native details) ---- */
+details.collapse { padding: 0; }
+details.collapse > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 16px; cursor: pointer; border-radius: var(--radius); }
+details.collapse > summary::-webkit-details-marker { display: none; }
+details.collapse > summary .card-title { margin: 0; flex: none; }
+details.collapse .collapse-sum { margin-left: auto; min-width: 0; font-size: 0.82rem; color: var(--text-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.collapse .collapse-chev { width: 18px; height: 18px; flex: none; color: var(--text-muted); transition: transform 0.15s ease; }
+details.collapse[open] > summary .collapse-chev { transform: rotate(90deg); }
+details.collapse .collapse-body { padding: 0 16px 16px; }
+@media (prefers-reduced-motion: reduce) { details.collapse .collapse-chev { transition: none; } }
 
 /* ---- Payments ---- */
 .pay-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -471,3 +487,19 @@ textarea.input { resize: vertical; min-height: 76px; }
   .header-actions { gap: 4px; }
 }
 .photo-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* ---- Short viewports: a phone held sideways, or a portrait phone with the keyboard open ----
+   Keep the chrome slim, let the Request bar scroll with the form instead of covering it, and use the whole height on wide screens. */
+@media (max-height: 520px) {
+  .demo-ribbon { padding: calc(var(--safe-top) + 2px) 12px 2px; font-size: 0.62rem; }
+  .app-header, .frame:has(.demo-ribbon) .app-header { padding-top: 4px; padding-bottom: 4px; }
+  .header-title small { display: none; }
+  .bottom-nav { padding: 2px 6px calc(2px + var(--safe-bottom)); }
+  .nav-item { flex-direction: row; gap: 6px; min-height: 44px; }
+  .nav-item svg { width: 20px; height: 20px; }
+  .sticky-bar { position: static; margin-top: 12px; }
+  .page { padding-top: 10px; }
+}
+@media (min-width: 600px) and (max-height: 520px) {
+  .frame { height: 100dvh; border-radius: 0; border-top: 0; border-bottom: 0; box-shadow: none; }
+}

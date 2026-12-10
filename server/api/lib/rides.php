@@ -299,7 +299,6 @@ function rb_ride_json(array $ride, array $viewer, ?string $view = null): array
     $involved = $view === 'involved';
     $browse = $view === 'browse';
     $status = (string)$ride['status'];
-    $live = in_array($status, ['accepted', 'arriving', 'in_progress'], true);
 
     $legsRows = $owner || $involved ? rb_ride_legs($id) : [];
     $myLeg = null;
@@ -317,7 +316,18 @@ function rb_ride_json(array $ride, array $viewer, ?string $view = null): array
         }
     }
     $isCustodian = $ride['driver_id'] !== null && (int)$ride['driver_id'] === $vid;
-    $contact = $owner || ($involved && $isCustodian && $live);
+    // Staged release to the custodian (accepting is open to anyone who signs up, so a job does not hand over a person's details at once):
+    //   upcoming = accepted more than an hour before its scheduled time: areas only;
+    //   enroute  = accepted and on the way: the exact pickup (needed to get there), the drop-off as an area;
+    //   from "I've arrived" (arriving, in_progress): exact addresses, stops, notes, names and phone numbers.
+    $stage = null;
+    if ($involved && $isCustodian) {
+        if (rb_ride_is_upcoming($ride)) $stage = 'upcoming';
+        elseif ($status === 'accepted') $stage = 'enroute';
+    }
+    if ($stage === 'upcoming') $exPick = false;
+    if ($stage !== null) $exDrop = false;
+    $contact = $owner || ($involved && $isCustodian && in_array($status, ['arriving', 'in_progress'], true));
 
     $pickupAddr = $exPick ? (string)$ride['pickup_address'] : rb_area((string)$ride['pickup_address']);
     $dropAddr = $exDrop ? (string)$ride['dropoff_address'] : ($ride['dropoff_address'] === '' ? '' : rb_area((string)$ride['dropoff_address']));
@@ -418,6 +428,10 @@ function rb_ride_json(array $ride, array $viewer, ?string $view = null): array
         } elseif ((int)$l['driver_id'] === $vid && !$old) {
             $exact['from'] = $isFirst ? $exPick : true;
             $exact['to'] = $l['status'] === 'handed_off' ? true : $exDrop;
+            if ($stage !== null && (int)$ride['driver_id'] === $vid) {
+                $exact['to'] = false;
+                if ($stage === 'upcoming') $exact['from'] = false;
+            }
         }
         $j['legs'][] = rb_leg_json($l, $exact);
     }
@@ -461,7 +475,7 @@ function rb_ride_json(array $ride, array $viewer, ?string $view = null): array
         $r = rb_user_row((int)$ride['rider_id']);
         if ($r) {
             $rm = [
-                'id' => (int)$r['id'], 'name' => $browse ? rb_first_name((string)$r['name']) : (string)$r['name'],
+                'id' => (int)$r['id'], 'name' => $browse || $stage !== null ? rb_first_name((string)$r['name']) : (string)$r['name'],
                 'rating' => round((float)$r['rating'], 2), 'rating_count' => (int)$r['rating_count'],
                 'avatar_color' => (string)$r['avatar_color'], 'is_demo' => (bool)$r['is_demo'],
             ];

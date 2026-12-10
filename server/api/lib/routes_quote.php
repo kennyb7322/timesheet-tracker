@@ -2,6 +2,29 @@
 declare(strict_types=1);
 if (!defined('RB_APP')) { http_response_code(403); exit; }
 
+const RB_NEARBY_MAX_MI = 15.0;          // drivers farther than this from the query point are never listed
+const RB_HANDLE_WINDOW = 1800;          // an opaque driver handle is valid for this window and the one before it
+
+/** A per-viewer, per-window handle for a driver: all that /rides/nearby reveals about who a car is. Stateless (HMAC), unlinkable across windows. */
+function rb_driver_handle(int $driverId, int $callerId, int $window): string
+{
+    return 'h' . substr(hash_hmac('sha256', $driverId . '|' . $callerId . '|' . $window, rb_secret_bin()), 0, 20);
+}
+
+/** The driver a handle was issued for to this caller, or null. */
+function rb_resolve_driver_handle(array $caller, string $handle): ?int
+{
+    if (!preg_match('/^h[0-9a-f]{20}$/D', $handle)) return null;
+    $w = intdiv(rb_now(), RB_HANDLE_WINDOW);
+    foreach (rb_all("SELECT id FROM users WHERE role IN ('driver','both') AND deleted_at IS NULL AND (is_online=1 OR demo_slot IS NOT NULL) LIMIT 2000") as $row) {
+        $id = (int)$row['id'];
+        foreach ([$w, $w - 1] as $win) {
+            if (hash_equals(rb_driver_handle($id, (int)$caller['id'], $win), $handle)) return $id;
+        }
+    }
+    return null;
+}
+
 /**
  * Preferred driver ("find a car"): live, serves the tier, in the caller's partition, not the caller.
  * Every failure is the same generic 422 so ids cannot be probed.
@@ -9,6 +32,7 @@ if (!defined('RB_APP')) { http_response_code(403); exit; }
 function rb_preferred_driver(array $caller, mixed $id, string $tier): array
 {
     $fail = static fn() => rb_fail(422, 'Driver unavailable', 'preferred_driver_id');
+    if (is_string($id)) $id = rb_resolve_driver_handle($caller, $id) ?? 0;     // the opaque handle from /rides/nearby
     if (!is_int($id) || $id <= 0) $fail();
     $d = rb_user_row($id);
     if (!$d || $d['deleted_at'] !== null || !rb_is_driver($d) || (int)$d['id'] === (int)$caller['id']) $fail();
@@ -57,7 +81,8 @@ function rb_register_routes_quote(): void
 
     rb_route('GET', '/rides/nearby', function () {
         $user = rb_auth();
-        rb_browse_user_limit('nearby', $user);
+        rb_rate_limit('browse_nearby_u', 10, 60, rb_key16('u' . $user['id']));          // a sweep of the map is slow...
+        rb_rate_limit('browse_nearby_h', 120, 3600, rb_key16('u' . $user['id']));       // ...and bounded per hour
         $lat = rb_query_float('lat', 37.7749);
         $lng = rb_query_float('lng', -122.4194);
         if ($lat < -90 || $lat > 90) rb_fail(422, 'Lat must be between -90 and 90', 'lat');
@@ -83,15 +108,20 @@ function rb_register_routes_quote(): void
             if ($veh === null) continue;
             $vj = rb_vehicle_json($veh);
             $vj['plate'] = '';
+            // Position, distance and ETA all come from the ~1 km grid cell, never from the exact point: distances to the exact point
+            // from several query points would otherwise give it away again.
+            $dlat = round($dlat, 2);
+            $dlng = round($dlng, 2);
             $mi = round(rb_haversine_miles($lat, $lng, $dlat, $dlng), 1);
+            if ($mi > RB_NEARBY_MAX_MI) continue;
             $out[] = [
-                'id' => (int)$d['id'], 'name' => rb_short_name((string)$d['name']), 'rating' => round((float)$d['rating'], 2),
+                'id' => rb_driver_handle((int)$d['id'], (int)$user['id'], intdiv($now, RB_HANDLE_WINDOW)), 'name' => rb_short_name((string)$d['name']), 'rating' => round((float)$d['rating'], 2),
                 'rating_count' => (int)$d['rating_count'], 'avatar_color' => (string)$d['avatar_color'],
-                'lat' => round($dlat, 3), 'lng' => round($dlng, 3), 'hourly_rate' => (float)$d['hourly_rate'],
+                'lat' => $dlat, 'lng' => $dlng, 'hourly_rate' => (float)$d['hourly_rate'],
                 'eta_min' => max(2, (int)round($mi / 0.4)), 'distance_mi' => $mi, 'vehicle' => $vj, 'is_demo' => (bool)$d['is_demo'],
             ];
         }
-        usort($out, static fn($a, $b) => [$a['distance_mi'], $a['id']] <=> [$b['distance_mi'], $b['id']]);
+        usort($out, static fn($a, $b) => [$a['distance_mi'], $a['name']] <=> [$b['distance_mi'], $b['name']]);
         return array_slice($out, 0, 20);
     });
 }

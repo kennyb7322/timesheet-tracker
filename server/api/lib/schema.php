@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if (!defined('RB_APP')) { http_response_code(403); exit; }
 
-const RB_SCHEMA_VERSION = 2;
+const RB_SCHEMA_VERSION = 3;
 
 /** Full schema (SPEC 3). All timestamps are integer epoch seconds (UTC). */
 function rb_schema_sql(): array
@@ -129,6 +129,7 @@ function rb_schema_additions(): array
         ['users', 'demo_slot', 'INTEGER'],
         ['users', 'demo_pair', "TEXT NOT NULL DEFAULT ''"],
         ['users', 'expires_at', 'INTEGER'],
+        ['users', 'demo_ip', "TEXT NOT NULL DEFAULT ''"],
         ['rides', 'distance_source', "TEXT NOT NULL DEFAULT ''"],
         ['rides', 'est_minutes', 'INTEGER NOT NULL DEFAULT 0'],
         ['rides', 'scheduled_at', 'INTEGER'],

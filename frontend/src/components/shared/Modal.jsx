@@ -1,5 +1,6 @@
 import { useEffect, useRef, useId } from 'react';
 import { CloseIcon } from '../../icons';
+import { pushLayer, popLayer } from '../../nav';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -14,8 +15,10 @@ export function Sheet({ open, title, onClose, children, dismissible = true }) {
     if (!open) return undefined;
     const opener = document.activeElement;
     const el = ref.current;
-    const first = el?.querySelector('input, textarea, select') || el?.querySelector(FOCUSABLE);
-    (first || el)?.focus({ preventScroll: true });
+    const layer = dismissible ? pushLayer(() => closeRef.current?.()) : 0;   // Back closes the sheet
+    // Focus goes to the dialog itself (announced by its title) so a phone's keyboard does not open over the sheet.
+    // Only a field marked data-autofocus (a PIN or a search box) takes focus.
+    (el?.querySelector('[data-autofocus]') || el)?.focus({ preventScroll: true });
     const onKey = (e) => {
       if (e.key === 'Escape' && dismissible) { e.stopPropagation(); closeRef.current?.(); return; }
       if (e.key !== 'Tab' || !el) return;
@@ -29,6 +32,7 @@ export function Sheet({ open, title, onClose, children, dismissible = true }) {
     document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('keydown', onKey, true);
+      popLayer(layer);
       if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus({ preventScroll: true });
     };
   }, [open, dismissible]);
