@@ -149,12 +149,17 @@ h1, h2, h3 { line-height: 1.2; }
 
 /* ---- Demo ribbon and banners ---- */
 .demo-ribbon {
-  position: absolute; top: var(--safe-top); right: 0; z-index: 90; pointer-events: none;
+  /* A slim strip above the header (in the flow, so it never covers a button or a price while the page scrolls). */
+  flex: none; z-index: 90; text-align: center; line-height: 1; pointer-events: none;
   background: var(--gold); color: #1a1100; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
-  padding: 3px 12px 3px 14px; border-radius: 0 0 0 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  padding: calc(var(--safe-top) + 4px) 12px 4px;
 }
+.demo-ribbon::after { content: ' - no money moves'; font-weight: 700; letter-spacing: 0.06em; }
 :root[data-theme='light'] .demo-ribbon { background: #ffcf5c; }
-.frame:has(.app-header) .demo-ribbon { top: calc(var(--safe-top) + 64px); }
+/* the strip already clears the notch, so the screens below it drop their own safe-area padding */
+.frame:has(.demo-ribbon) .app-header { padding-top: 10px; }
+.frame:has(.demo-ribbon) .auth-wrap { padding-top: 24px; }
+.frame:has(.demo-ribbon) .track-wrap { padding-top: 16px; }
 .banner {
   display: flex; align-items: flex-start; gap: 10px; padding: 11px 13px; border-radius: var(--radius-sm);
   font-size: 0.88rem; margin-bottom: 12px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text);

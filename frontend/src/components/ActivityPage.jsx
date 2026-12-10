@@ -39,7 +39,7 @@ export default function ActivityPage({ openRide, toast }) {
           <button type="button" style={{ width: '100%', textAlign: 'left' }} onClick={() => openRide(r.id)} aria-label={`Open trip ${r.id}, ${r.status}`}>
             <div className="row-between mb8">
               <span className="flex gap8 wrap"><KindBadge kind={r.kind} /><StatusBadge status={r.status} />{r.scheduled_at && r.status !== 'completed' && <ScheduledBadge />}{r.relay && <RelayBadge />}</span>
-              <span className="muted small">{formatDateTime(r.scheduled_at || r.created_at)}</span>
+              <span className="muted small" style={{ whiteSpace: 'nowrap', flex: 'none' }}>{formatDateTime(r.scheduled_at || r.created_at)}</span>
             </div>
             <div className="ride-route">
               <div className="route-pt"><small>Pickup</small>{r.pickup_address}</div>
