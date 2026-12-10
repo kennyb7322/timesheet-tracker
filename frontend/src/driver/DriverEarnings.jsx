@@ -45,7 +45,7 @@ export default function DriverEarnings({ toast, goTab }) {
         <div className="card-title">Fuel</div>
         <div className="job-row"><span>Service fee (15%)</span><b className="money">{formatMoney(stats.service_fee)}</b></div>
         <div className="job-row"><span>Fuel spend</span><b className="money">{formatMoney(stats.fuel_spend)}</b></div>
-        <div className="job-row"><span><b>Net after fuel</b></span><b className="money" style={{ color: 'var(--accent)' }}>{formatMoney(stats.net_after_fuel)}</b></div>
+        <div className="job-row"><span><b>Net after fuel</b></span><b className="money" style={{ color: Number(stats.net_after_fuel) < 0 ? 'var(--danger)' : 'var(--accent)' }}>{formatMoney(stats.net_after_fuel)}</b></div>
         <button type="button" className="btn btn-ghost btn-sm mt8" onClick={() => goTab?.('fuel')}>Open the fuel log</button>
       </div>
 

@@ -3,8 +3,11 @@
 //   ride Now, ride Later, hire by the hour with 2 stops, relay delivery watched to the end by the demo auto-driver (hand-off included),
 //   public tracking link, driver mode (manual accept), fuel log, side-by-side demo.html.
 // Usage: BASE=http://127.0.0.1:PORT VP=390x844 node tests/e2e/fe3_explore.cjs      (server in demo mode, RB_DEMO_SPEED>=5 recommended)
+//        LIGHT=1 runs the same walk-through in the light theme (screenshots are prefixed xl- instead of x-)
 const T = require('./lib.cjs');
-const { ok, step, shot, api } = T;
+const { ok, step, api } = T;
+const LIGHT = !!process.env.LIGHT;
+const shot = (page, name) => T.shot(page, LIGHT ? name.replace(/^x-/, 'xl-') : name);
 
 const issues = [];        // network + console problems with the screen they happened on
 let screen = 'start';
@@ -45,7 +48,7 @@ const navOverlap = (page) => page.evaluate(() => {
 
 (async () => {
   const email = `explorer.${Date.now()}@example.test`;
-  const R = await T.openPage({ ns: 'rider', extra: { permissions: ['clipboard-read', 'clipboard-write'] } });
+  const R = await T.openPage({ ns: 'rider', light: LIGHT, extra: { permissions: ['clipboard-read', 'clipboard-write'] } });
   const rp = R.page;
   watch(rp, 'rider');
   const main = rp.locator('#main');
@@ -67,6 +70,18 @@ const navOverlap = (page) => page.evaluate(() => {
   await rp.getByText('Where to, Riley?').waitFor();
   at('rider home');
   ok(await rp.locator('.demo-ribbon').count() === 1, 'the Demo ribbon is shown');
+  // the nearby cars on the radar must not sit on top of each other or on the pickup pin
+  await rp.getByText(/cars nearby/).waitFor();
+  const crowd = await rp.evaluate(() => {
+    const c = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+    const cars = [...document.querySelectorAll('.map-svg circle[r="15"]')].map(c);
+    const pin = document.querySelector('.map-svg path[d^="M0 0C-3-5"]');
+    const pinHead = pin ? (() => { const r = pin.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * 0.35 }; })() : null;
+    let worst = 1e9;
+    cars.forEach((a, i) => { cars.slice(i + 1).forEach((b) => { worst = Math.min(worst, Math.hypot(a.x - b.x, a.y - b.y)); }); if (pinHead) worst = Math.min(worst, Math.hypot(a.x - pinHead.x, a.y - pinHead.y)); });
+    return { n: cars.length, worst: Math.round(worst) };
+  });
+  ok(crowd.n === 0 || crowd.worst >= 20, `nearby cars are spread apart (${crowd.n} cars, closest pair ${crowd.worst}px)`);
   await checkScreen(rp, 'rider home');
   await shot(rp, 'x-rider-home');
 
@@ -171,14 +186,15 @@ const navOverlap = (page) => page.evaluate(() => {
   // a mid-way look: the relay hand-off shows up in the chain of custody while the demo drivers are working
   let sawLeg2 = false;
   for (let i = 0; i < 240; i += 1) {
-    if (await rp.getByRole('heading', { level: 1, name: 'Delivered' }).count()) break;
+    if (await rp.getByRole('heading', { name: 'Delivered' }).count()) break;
     if (!sawLeg2 && /Leg 2/.test(await rp.locator('body').innerText())) { sawLeg2 = true; await shot(rp, 'x-deliver-handoff'); await checkScreen(rp, 'delivery tracking (second leg)'); }
     await rp.waitForTimeout(1000);
   }
-  ok(sawLeg2, 'the tracking screen showed Leg 2 (the relay hand-off happened)');
-  await rp.getByRole('heading', { level: 1, name: 'Delivered' }).waitFor({ timeout: 10000 });
+  await rp.getByRole('heading', { name: 'Delivered' }).waitFor({ timeout: 10000 });
   at('delivery complete');
   await rp.waitForTimeout(600);
+  // the screen polls every few seconds, so a fast demo can skip past the mid-way look: the finished chain of custody must still show Leg 2
+  ok(sawLeg2 || /Leg 2/.test(await rp.locator('body').innerText()), 'the tracking screen shows Leg 2 (the relay hand-off happened)');
   await shot(rp, 'x-deliver-complete');
   await checkScreen(rp, 'delivery complete');
   const text = await rp.locator('body').innerText();
@@ -192,7 +208,7 @@ const navOverlap = (page) => page.evaluate(() => {
   const trackUrl = (link.match(/https?:\/\/\S+/) || [])[0];
   ok(!!trackUrl, `found a tracking link (${trackUrl})`);
   if (trackUrl) {
-    const pub = await T.openPage({});
+    const pub = await T.openPage({ light: LIGHT });
     watch(pub.page, 'public');
     await pub.page.goto(trackUrl.replace(/^https?:\/\/[^/]+/, T.BASE));
     await pub.page.getByText(/Delivered|Delivery|Tracking/).first().waitFor();
@@ -281,11 +297,12 @@ const navOverlap = (page) => page.evaluate(() => {
   await rp.getByRole('button', { name: 'Earnings', exact: true }).click();
   await rp.waitForTimeout(500);
   await shot(rp, 'x-driver-earnings');
+  ok(!/\$-\d/.test(await rp.locator('body').innerText()), 'negative amounts read -$40.38, not $-40.38');
   await checkScreen(rp, 'driver earnings');
 
   step('Side-by-side demo.html');
   at('demo.html');
-  const S = await T.openPage({});
+  const S = await T.openPage({ light: LIGHT });
   watch(S.page, 'demo');
   await S.page.goto(`${T.BASE}/demo.html`);
   await S.page.waitForTimeout(2500);

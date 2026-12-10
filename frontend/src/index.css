@@ -461,7 +461,8 @@ textarea.input { resize: vertical; min-height: 76px; }
 .contact-row a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; font-weight: 800; }
 .online-bar[aria-checked='true'] .switch { background: var(--accent); border-color: var(--accent); }
 .online-bar[aria-checked='true'] .switch::after { left: 27px; background: var(--on-accent); }
-.online-bar:disabled { opacity: 0.6; }
+.online-bar:disabled { opacity: 1; }
+.online-bar:disabled .switch { opacity: 0.5; }  /* the status text stays readable; only the switch looks unavailable */
 
 /* Very narrow frames (360px phones, the demo page on a phone): keep the header on one line. */
 @media (max-width: 360px) {

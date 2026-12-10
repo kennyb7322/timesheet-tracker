@@ -6,6 +6,8 @@
 # Usage:  tests/run_e2e.sh                       everything at 390x844, 360x800 and 1280x800
 #         SPECS="fe2_driver" tests/run_e2e.sh    one spec        VIEWPORTS="390x844" tests/run_e2e.sh    one viewport
 #         PORT=8112 (default)   SKIP_BUILD=1   SHOTS=0 (no screenshots)   RB_E2E_MOCK=1 (use tests/e2e/mock_full.cjs instead of PHP)
+#         SPECS=fe3_explore                the long exploratory walk-through (a fresh sign-up through every rider and driver flow, ~3 min per viewport);
+#                                          add LIGHT=1 for the light theme. Run one viewport per server: its driver step takes any open request.
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${PORT:-8112}"

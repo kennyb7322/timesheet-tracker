@@ -69,7 +69,7 @@ export default function FuelPage({ toast }) {
       {net && (
         <div className="card">
           <div className="job-row"><span>Take-home</span><b className="money">{formatMoney(net.take_home)}</b></div>
-          <div className="job-row"><span><b>Net after fuel</b></span><b className="money" data-testid="net-after-fuel" style={{ color: 'var(--accent)' }}>{formatMoney(net.net_after_fuel)}</b></div>
+          <div className="job-row"><span><b>Net after fuel</b></span><b className="money" data-testid="net-after-fuel" style={{ color: Number(net.net_after_fuel) < 0 ? 'var(--danger)' : 'var(--accent)' }}>{formatMoney(net.net_after_fuel)}</b></div>
         </div>
       )}
 

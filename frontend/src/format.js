@@ -1,7 +1,7 @@
 // Small formatting helpers shared by every screen.
 export const formatMoney = (n) => {
-  const v = Number(n);
-  return `$${(Number.isFinite(v) ? v : 0).toFixed(2)}`;
+  const v = Number.isFinite(Number(n)) ? Number(n) : 0;
+  return `${Math.round(v * 100) < 0 ? '-' : ''}$${Math.abs(v).toFixed(2)}`;
 };
 
 const toDate = (iso) => (iso instanceof Date ? iso : new Date(iso));

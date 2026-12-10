@@ -63,6 +63,40 @@ function upTo(points, t) {
   return out;
 }
 
+// Cars at nearly the same coordinates would pile up on each other and on the pickup pin, so nudge them apart (deterministic, a few passes).
+// The positions are illustrative anyway; this only keeps every car and the pin readable.
+function spreadCars(cars, anchors, h) {
+  const out = cars.map((c) => ({ ...c }));
+  const CAR_GAP = 34; const PIN_GAP = 30;
+  for (let pass = 0; pass < 40; pass += 1) {
+    let moved = false;
+    for (let i = 0; i < out.length; i += 1) {
+      for (let j = i + 1; j < out.length; j += 1) {
+        const dx = out[j].x - out[i].x; const dy = out[j].y - out[i].y;
+        const d = Math.hypot(dx, dy);
+        if (d >= CAR_GAP) continue;
+        const ang = d > 0.01 ? Math.atan2(dy, dx) : i * 2.4 + 1;
+        const push = (CAR_GAP - d) / 2 + 0.5;
+        out[i].x -= Math.cos(ang) * push; out[i].y -= Math.sin(ang) * push;
+        out[j].x += Math.cos(ang) * push; out[j].y += Math.sin(ang) * push;
+        moved = true;
+      }
+      anchors.forEach((a) => {
+        const dx = out[i].x - a.x; const dy = out[i].y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d >= PIN_GAP) return;
+        const ang = d > 0.01 ? Math.atan2(dy, dx) : i * 2.4 + 1;
+        const push = PIN_GAP - d + 0.5;
+        out[i].x += Math.cos(ang) * push; out[i].y += Math.sin(ang) * push;
+        moved = true;
+      });
+    }
+    out.forEach((c) => { c.x = clamp(c.x, 24, W - 24); c.y = clamp(c.y, 40, h - 24); });
+    if (!moved) break;
+  }
+  return out;
+}
+
 const CarGlyph = ({ color = '#16E0A3', selected = false, size = 15 }) => (
   <g>
     <circle r={size} fill={color} stroke={selected ? 'var(--text)' : '#04130E'} strokeWidth={selected ? 3 : 1.5} />
@@ -90,7 +124,7 @@ export default function MapView({
   const routeStr = pts.map((p) => `${p.x},${p.y}`).join(' ');
 
   // Nearby cars (radar around the pickup) only when there is no route to draw.
-  const cars = hasRoute ? [] : drivers.map((d) => {
+  const nearby = hasRoute ? [] : drivers.map((d) => {
     const c = ll(d);
     if (!known(c)) return null;
     const span = 0.04;
@@ -100,6 +134,8 @@ export default function MapView({
       y: clamp(H / 2 - ((c.lat - P.lat) / span) * H, 40, H - 24),
     };
   }).filter(Boolean);
+  // the pickup pin (tip, head and its label) is the anchor the cars keep clear of
+  const cars = spreadCars(nearby, [{ x: pts[0].x, y: pts[0].y }, { x: pts[0].x, y: pts[0].y - 20 }, { x: pts[0].x, y: pts[0].y - 38 }], H);
 
   // The trip car: approach to the pickup, then along the route.
   let carXY = null;
@@ -155,13 +191,6 @@ export default function MapView({
             <text className="map-label" textAnchor="middle" y="23">Hand-off</text>
           </g>
         )}
-        {hasRoute && hasDrop && (
-          <g transform={`translate(${pts[pts.length - 1].x} ${pts[pts.length - 1].y})`}>
-            <path d={PIN} fill="var(--gold)" stroke="var(--bg)" strokeWidth="2.5" />
-            <rect x="-4" y="-24" width="8" height="8" rx="1.5" fill="var(--bg)" />
-            <text className="map-label" textAnchor="middle" y="-36">{dropoffLabel}</text>
-          </g>
-        )}
         {cars.map((c) => (
           <g key={c.id} transform={`translate(${c.x} ${c.y})`}><CarGlyph color={c.color || '#16E0A3'} selected={c.id === selectedDriverId} /></g>
         ))}
@@ -173,6 +202,14 @@ export default function MapView({
         </g>
         {carXY && (
           <g className="map-car" data-leg={leg} style={{ transform: `translate(${carXY.x}px, ${carXY.y}px)` }}><CarGlyph color={carColor} selected /></g>
+        )}
+        {/* drawn after the car so a finished trip shows the whole pin with the car parked under it */}
+        {hasRoute && hasDrop && (
+          <g transform={`translate(${pts[pts.length - 1].x} ${pts[pts.length - 1].y})`}>
+            <path d={PIN} fill="var(--gold)" stroke="var(--bg)" strokeWidth="2.5" />
+            <rect x="-4" y="-24" width="8" height="8" rx="1.5" fill="var(--bg)" />
+            <text className="map-label" textAnchor="middle" y="-36">{dropoffLabel}</text>
+          </g>
         )}
       </svg>
       {caption && <span className="map-caption">Illustrative route - not live GPS</span>}
