@@ -1,23 +1,26 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
+# Dependencies
+node_modules/
+
+# Build outputs (rebuilt by tools/build_hostinger.py, tools/assemble_dev.sh and `npm run build`)
 dist/
-wheels/
-*.egg-info
+dist-dev/
+dist-hostinger/
+*.zip
 
-# Virtual environments
-.venv
-
-# Runtime SQLite database (recreated + seeded on startup)
-data/*.db
-
-# RideshareB PHP backend: real config and runtime data never go in git
-server/api/config.php
+# Runtime data and real configuration never go in git
 rb-data/
+server/api/config.php
 *.sqlite
+*.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+.env
+.env.*
 
-# Assembled test docroot
-dist-dev/
+# Python (test and tool scripts only; there is no Python at runtime)
+__pycache__/
+*.py[oc]
+
+# Editors and OS
+.DS_Store
+*.swp

@@ -17,4 +17,5 @@ cp -a "$ROOT/server/api/." "$OUT/api/"
 rm -f "$OUT/api/config.php"            # a local config never travels with the assembled tree
 cp "$ROOT/server/dev_router.php" "$OUT/dev_router.php"
 [ -f "$ROOT/server/htaccess.docroot" ] && cp "$ROOT/server/htaccess.docroot" "$OUT/.htaccess"
+[ -d "$OUT/assets" ] && [ -f "$ROOT/server/htaccess.assets" ] && cp "$ROOT/server/htaccess.assets" "$OUT/assets/.htaccess"
 echo "assembled $OUT"

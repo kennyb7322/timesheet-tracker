@@ -9,6 +9,9 @@
 #   tests/run_contract.sh -k TestRelay             pass extra args to unittest (a test name filter)
 #   tests/run_contract.sh test_delivery            run one module (any unittest arguments work)
 #   PORT=8103 tests/run_contract.sh                another port
+#   RB_BUNDLE=dist-hostinger PORT=8121 tests/run_contract.sh
+#                                                  the same tests against the assembled Hostinger bundle: its api/ folder is served
+#                                                  (php -S cannot read .htaccess, so deny rules are checked by tools/check_bundle.py)
 #   RB_TEST_DEMO=0 tests/run_contract.sh           exploratory: a demo=false baseline (the demo-only tests then fail by design)
 #   tests/integration/run_config_matrix.sh         second configurations: demo=false with nothing configured, demo=true with handles set
 #   tests/integration/run_soak.sh [threads] [secs] concurrency soak (default 50 threads, 30 s) for SQLite locking
@@ -26,11 +29,30 @@ trap cleanup EXIT INT TERM
 
 mkdir -p "$TMP/docroot" "$TMP/data"
 
+# Which application tree is served? Default: the source tree. With RB_BUNDLE: the assembled bundle (its api/ via a private router dir,
+# because server/dev_router.php finds the API next to itself).
+ROUTER="$ROOT/server/dev_router.php"
+APPDIR="$ROOT/server/api"
+SERVE_ROOT="$TMP/docroot"
+if [ -n "${RB_BUNDLE:-}" ]; then
+  BUNDLE="$(cd "$RB_BUNDLE" 2>/dev/null && pwd)" || { echo "RB_BUNDLE is not a directory: $RB_BUNDLE" >&2; exit 2; }
+  [ -f "$BUNDLE/api/index.php" ] || { echo "RB_BUNDLE has no api/index.php: $BUNDLE" >&2; exit 2; }
+  mkdir -p "$TMP/rt"
+  cp "$ROOT/server/dev_router.php" "$TMP/rt/dev_router.php"
+  ln -s "$BUNDLE/api" "$TMP/rt/api"
+  ROUTER="$TMP/rt/dev_router.php"
+  APPDIR="$BUNDLE/api"
+  SERVE_ROOT="$BUNDLE"
+  echo "serving the bundle: $BUNDLE"
+fi
+# The servers started here never need the network: drop any proxy settings so nothing can leave the machine.
+NOPROXY=(env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy)
+
 datadir_phase() {
   local fail=0 name dir want body code pid i
   mkdir -p "$TMP/dd/public_html" "$TMP/dd/home/u/domains/s/public_html" "$TMP/docroot/inside"
   while IFS='|' read -r name dir want; do
-    RB_DATA_DIR="$dir" RB_CONFIG=/nonexistent php -S "127.0.0.1:${PORT}" -t "$TMP/docroot" "$ROOT/server/dev_router.php" >/dev/null 2>&1 &
+    RB_DATA_DIR="$dir" RB_CONFIG=/nonexistent "${NOPROXY[@]}" php -S "127.0.0.1:${PORT}" -t "$TMP/docroot" "$ROUTER" >/dev/null 2>&1 &
     pid=$!
     for i in $(seq 1 25); do curl -s -o /dev/null "http://127.0.0.1:${PORT}/api/health" && break; sleep 0.1; done
     body="$(curl -s -w ' %{http_code}' "http://127.0.0.1:${PORT}/api/health")"
@@ -43,7 +65,7 @@ inside the docroot|$TMP/docroot/inside/data|500
 the docroot itself|$TMP/docroot|500
 under public_html|$TMP/dd/public_html/rb|500
 under domains/*/public_html|$TMP/dd/home/u/domains/s/public_html/x|500
-inside the app directory|$ROOT/server/api/data|500
+inside the app directory|$APPDIR/data|500
 with ..|$TMP/dd/../docroot/x|500
 outside everything|$TMP/dd/safe|200
 CASES
@@ -61,7 +83,7 @@ export RB_DATA_DIR="$TMP/data"
 export BASE_URL="http://127.0.0.1:${PORT}"
 python3 "$ROOT/tests/contract/rbclient.py" write-config "$RB_CONFIG" || exit 2
 
-PHP_CLI_SERVER_WORKERS=4 php -S "127.0.0.1:${PORT}" -t "$TMP/docroot" "$ROOT/server/dev_router.php" >"$TMP/server.log" 2>&1 &
+PHP_CLI_SERVER_WORKERS=4 "${NOPROXY[@]}" php -S "127.0.0.1:${PORT}" -t "$SERVE_ROOT" "$ROUTER" >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
 for i in $(seq 1 50); do
   if python3 - "$BASE_URL" <<'PY'

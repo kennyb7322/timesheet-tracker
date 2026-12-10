@@ -1,0 +1,5 @@
+# RideshareB: assets/ holds only content-hashed build output (file names change when the content changes),
+# so browsers and CDNs may keep it for a year. Copied to assets/.htaccess by tools/build_hostinger.py, the Dockerfile and tools/assemble_dev.sh.
+<IfModule mod_headers.c>
+Header set Cache-Control "public, max-age=31536000, immutable"
+</IfModule>

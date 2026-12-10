@@ -36,15 +36,14 @@ export default defineConfig({
           { name: 'Send a delivery', short_name: 'Deliver', url: '/?go=deliver', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
         ],
       },
-      workbox: {
-        // App shell only. The API is never cached: no runtime caching rules, and navigations to /api are not rewritten.
+      // The service worker is src/sw.js (a few lines on top of workbox-precaching and workbox-routing): app shell only,
+      // the API is never cached and navigations to /api are not rewritten.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.js',
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
         globIgnores: ['**/demo.html'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /demo\.html$/],
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
       },
     }),
   ],
