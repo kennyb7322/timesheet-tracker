@@ -98,7 +98,7 @@ function rb_demo_evict(int $count, ?string $ip = null, string $keep = ''): int
     $rows = rb_all("SELECT u.demo_pair AS p, MAX(u.created_at) AS newest,
                     (SELECT COUNT(*) FROM rides r WHERE r.demo_pair=u.demo_pair AND r.status IN ('requested','accepted','arriving','in_progress')) AS busy
                     FROM users u WHERE u.is_demo=1 AND u.demo_slot IS NULL AND u.demo_pair!='' AND u.deleted_at IS NULL AND u.expires_at > ? AND u.demo_pair!=?$ipSql
-                    GROUP BY u.demo_pair ORDER BY (busy > 0), newest ASC LIMIT " . max(1, $count), $args);
+                    GROUP BY u.demo_pair ORDER BY (busy > 0), newest ASC, MIN(u.id) ASC LIMIT " . max(1, $count), $args);
     foreach ($rows as $r) rb_demo_delete_pair((string)$r['p']);
     return count($rows);
 }

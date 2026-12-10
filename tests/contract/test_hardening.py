@@ -13,7 +13,7 @@ _N = itertools.count(1)
 def fresh_window():
     """A server clock shifted into the first minutes of a new hour, so a fixed rate-limit window cannot roll over in the middle of a test."""
     n = next(_N)
-    start = (int(time.time()) // 3600 + 40 + n) * 3600 + 120
+    start = (int(time.time()) // 3600 + 40 + n) * 3600 + 150      # half a minute into a minute: no window boundary is near
     return int(start - time.time())
 
 
@@ -52,7 +52,7 @@ class TestSignInAvailability(unittest.TestCase):
                 if r.status == 200:
                     c.token = r.json["token"]
                     pw = new
-            self.assertEqual(codes[:30], [200] * 30)
+            self.assertEqual(codes[:29], [200] * 29, "30 hash operations a minute for one address, the sign-up was the first")
             self.assertTrue(all(x == 429 for x in codes[30:]), "one address gets 30 hash operations a minute, well below the shared 120")
             self.assertEqual(Client(xff="192.0.2.91").login(bystander.email, bystander.password).status, 200)
 
@@ -93,6 +93,19 @@ class TestFindACarPrivacy(unittest.TestCase):
         self.assertEqual(ride.json["preferred_driver_id"], driver.user["id"])
         self.assertEqual(rider.post("/rides/quote", {"mode": "dropoff", "distance_miles": 4.5, "preferred_driver_id": "h" + "0" * 20}).detail, "Driver unavailable")
         self.assertEqual(rider.post("/rides/quote", {"mode": "dropoff", "distance_miles": 4.5, "preferred_driver_id": "not-a-handle"}).detail, "Driver unavailable")
+
+    def test_a_simulated_demo_driver_can_be_chosen_by_handle(self):
+        c = Client()
+        c.demo_login("rider")
+        cars = [x for x in c.get("/rides/nearby?lat=37.7749&lng=-122.4194").json if x["is_demo"]]
+        self.assertTrue(cars)
+        pick = cars[0]
+        self.assertRegex(pick["id"], r"^h[0-9a-f]{20}$")
+        tier = pick["vehicle"]["tier"]
+        q = c.post("/rides/quote", {"mode": "dropoff", "distance_miles": 4.5, "tier": tier, "preferred_driver_id": pick["id"]})
+        self.assertEqual(q.status, 200, q)
+        r = c.post("/rides", ride_body(tier=tier, preferred_driver_id=pick["id"]))
+        self.assertEqual(r.status, 201, r)
 
     def test_handle_expires(self):
         lat, lng = rand_coords()
@@ -172,19 +185,12 @@ class TestStagedRelease(unittest.TestCase):
         self.assertEqual(j["pickup_address"], "12 Elm St, Apt 9, San Francisco, CA")
 
     def test_daily_accept_cap(self):
-        with server_config(rate_limit_scale=0.05, trust_proxy=True, now_offset=fresh_window()):     # 60 a day becomes 3
-            rider = new_user()
-            d = new_driver()
-            took = 0
-            res = None
-            for _ in range(5):
-                ride = book(rider, scheduled_time=iso_in(3 * 86400))
-                res = d.post("/rides/%d/accept" % ride["id"])
-                if res.status != 200:
-                    break
-                took += 1
-            self.assertEqual(took, 3)
-            self.assertEqual(res.status, 429, res)
+        d = new_driver()
+        rides = [book(new_user(), scheduled_time=iso_in(3 * 86400))["id"] for _ in range(5)]
+        with server_config(rate_limit_scale=0.05, now_offset=fresh_window()):     # 60 a day becomes 3
+            d.post("/drivers/online", {"is_online": True, "lat": 37.7749, "lng": -122.4194})
+            codes = [d.post("/rides/%d/accept" % rid).status for rid in rides]
+            self.assertEqual(codes, [200, 200, 200, 429, 429], codes)
 
 
 # ======================================================================================================

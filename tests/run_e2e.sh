@@ -12,12 +12,14 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${PORT:-8112}"
 VIEWPORTS="${VIEWPORTS:-390x844 360x800 1280x800}"
-SPECS="${SPECS:-fe2_rider fe2_delivery fe2_driver fe2_track fe2_demo fe2_a11y}"
+SPECS="${SPECS:-fe2_rider fe2_delivery fe2_driver fe2_track fe2_demo fe2_a11y fe4_review fe4_handles}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/rb-e2e.XXXXXX")"
 SERVER_PID=""
 cleanup() {
   if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; fi
+  if [ -n "${LIVE_PID:-}" ]; then kill "$LIVE_PID" 2>/dev/null; wait "$LIVE_PID" 2>/dev/null; fi
   pkill -f "127.0.0.1:${PORT} " 2>/dev/null
+  pkill -f "127.0.0.1:${LIVE_PORT:-0} " 2>/dev/null
   rm -rf "$TMP"
 }
 trap cleanup EXIT INT TERM
@@ -36,6 +38,12 @@ else
   RB_DATA_DIR="$TMP/data" RB_CONFIG=/nonexistent RB_DEMO=1 RB_DEMO_SPEED=10 RB_DEMO_AUTODISPATCH_SECONDS=0 RB_RATE_LIMIT_SCALE=100 \
     PHP_CLI_SERVER_WORKERS=4 php -S "127.0.0.1:${PORT}" -t "$ROOT/dist-dev" "$ROOT/dist-dev/dev_router.php" >"$TMP/server.log" 2>&1 &
   SERVER_PID=$!
+  # A second server with demo OFF and payment handles configured (specs that need real-money screens read BASE_LIVE).
+  LIVE_PORT="${LIVE_PORT:-$((PORT + 100))}"
+  mkdir -p "$TMP/data-live"
+  RB_DATA_DIR="$TMP/data-live" RB_CONFIG=/nonexistent RB_DEMO=0 RB_HANDLE_VENMO=rb-venmo RB_HANDLE_ZELLE=pay@example.test RB_RATE_LIMIT_SCALE=100 \
+    PHP_CLI_SERVER_WORKERS=4 php -S "127.0.0.1:${LIVE_PORT}" -t "$ROOT/dist-dev" "$ROOT/dist-dev/dev_router.php" >"$TMP/live.log" 2>&1 &
+  LIVE_PID=$!
 fi
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:${PORT}/api/health" && break; sleep 0.2; done
 if ! curl -s "http://127.0.0.1:${PORT}/api/health" | grep -q '"demo":true'; then
@@ -46,7 +54,7 @@ FAILED=()
 for vp in $VIEWPORTS; do
   for spec in $SPECS; do
     echo "=== ${spec} @ ${vp}"
-    if BASE="http://127.0.0.1:${PORT}" VP="$vp" SHOTS="${SHOTS:-1}" node "$ROOT/tests/e2e/${spec}.cjs"; then :; else FAILED+=("${spec}@${vp}"); fi
+    if BASE="http://127.0.0.1:${PORT}" BASE_LIVE="http://127.0.0.1:${LIVE_PORT:-0}" VP="$vp" SHOTS="${SHOTS:-1}" node "$ROOT/tests/e2e/${spec}.cjs"; then :; else FAILED+=("${spec}@${vp}"); fi
   done
 done
 

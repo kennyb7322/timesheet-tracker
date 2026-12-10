@@ -112,7 +112,7 @@ export default function MapView({
   pickupLabel = 'Pickup', dropoffLabel = 'Drop-off', tall = false, compact = false, badge, selectedDriverId, caption = true,
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const H = tall ? 260 : (compact ? 132 : 196);
+  const H = tall ? 260 : (compact ? 120 : 196);
   const P = known(pickup) ? pickup : (known(center) ? center : DEFAULT_CENTER);
   const hasDrop = !!dropoff;
   const unknownPt = { lat: 0, lng: 0 };

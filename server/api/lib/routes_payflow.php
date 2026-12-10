@@ -222,12 +222,12 @@ function rb_register_routes_payflow(): void
         $out = static fn(array $pay) => ['ride_id' => $id, 'amount' => round((float)$pay['amount'], 2), 'method' => (string)$pay['method'],
             'label' => rb_pay_label((string)$pay['method']), 'payment_status' => 'paid'];
         $paid = rb_one("SELECT * FROM payments WHERE ride_id=? AND status='paid'", [$id]);
-        if ($paid) return $out($paid);
-        $pend = rb_one("SELECT * FROM payments WHERE ride_id=? AND status='pending' ORDER BY id DESC LIMIT 1", [$id]);
-        $method = $pend ? (string)$pend['method'] : (string)$r['payment_method'];
+        $pend = $paid ? null : rb_one("SELECT * FROM payments WHERE ride_id=? AND status='pending' ORDER BY id DESC LIMIT 1", [$id]);
+        $method = $paid ? (string)$paid['method'] : ($pend ? (string)$pend['method'] : (string)$r['payment_method']);
         if ($method === 'stripe') rb_fail(409, 'Card payments are confirmed automatically');
         if ($method === 'cash') rb_fail(409, 'Cash payments are recorded automatically');
         if (!in_array($method, ['cashapp', 'venmo', 'paypal', 'zelle'], true)) rb_fail(409, 'Nothing to confirm');
+        if ($paid) return $out($paid);
         rb_tx(function () use ($id, $r, $pend, $method) {
             $now = rb_now();
             if ($pend) {

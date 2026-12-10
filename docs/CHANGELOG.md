@@ -2,6 +2,17 @@
 
 RideshareB by You See Solutions. Versions follow the API and server version reported by `GET /api/health` (`1.1.0` at the time of writing). Dates are UTC.
 
+## Review round 1 (unreleased)
+
+Fixes from the security, UX and content-hygiene reviews. API details are in [API.md](API.md), the trade-offs in [SECURITY.md](SECURITY.md).
+
+- **Sign-in availability**: the shared hash circuit breaker is spent only when a hash really runs, after a 30 a minute per-address budget; the hard e-mail lock is per (e-mail, address) with a 60 an hour e-mail cap that never applies to a familiar address.
+- **Privacy**: `/rides/nearby` returns opaque per-viewer handles, 1 km positions, a 15 mile radius and 10 queries a minute; accepted jobs release names, phone numbers, notes and exact addresses in stages (areas, then the pickup, then everything on arrival); 60 accepts a day.
+- **Demo pool**: a full pool, or one address holding more than 6 partitions, deletes the oldest idle partition instead of refusing; "Demo as ..." reuses a still-valid demo session.
+- **Payments**: "I paid" for Cash App, Venmo, PayPal and Zelle is a report; the trip is paid and counted as earnings when the driver confirms (`POST /rides/{id}/pay/received`).
+- **UI**: "Demo as driver" opens driver mode; the rating stars are one row and sheets no longer open the keyboard; the booking form starts with Where and When, collapses preferences, contact and payment, and keeps the consent line next to the Request button (the hint scrolls to what is missing); a live ride has a tracking link; the trip-complete card (rate, pay) is at the top and Pay never waits for the rating; copy buttons for handle payments; the Back button closes sheets and tabs instead of leaving the app; a cold start without network keeps the saved session on screen; landscape and keyboard-open viewports keep a usable scroll area; privacy links on sign-in, Account and the tracking page.
+- **Content hygiene**: the private word list lives outside the repository (`tools/wordlist.py`); `tools/check_bundle.py` also scans history (`--history`) and staged changes (`--staged`); `tools/install_hooks.sh` adds pre-commit and pre-push scans; the internal checklist left the repository.
+
 ## 1.1.0 - 2026-12-10: first public proof of concept
 
 ### What the product does
@@ -36,7 +47,7 @@ RideshareB by You See Solutions. Versions follow the API and server version repo
 
 ### Known limits
 
-See [SECURITY.md](SECURITY.md): demo-only payments, handle payments are self-reported, Stripe is tested against a fake server only, no email verification or password reset, no geocoding, no independent security review.
+See [SECURITY.md](SECURITY.md): demo-only payments, handle payments are reported by the rider and confirmed by the driver, Stripe is tested against a fake server only, no email verification or password reset, no geocoding, no independent security review.
 
 ## Earlier
 

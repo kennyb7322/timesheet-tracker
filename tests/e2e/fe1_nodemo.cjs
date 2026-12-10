@@ -20,6 +20,7 @@ const ok = (c, m) => { if (!c) { failures.push(m); console.log('  FAIL', m); } e
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.waitForSelector('text=Where to, Real?');
   ok(await page.getByText(/Demo - /).count() === 0, 'no demo copy anywhere on the booking page');
+  await page.locator('details.collapse > summary').filter({ hasText: /Payment method/i }).click();
   ok(await page.locator('.pay-chip:disabled').count() === 5, 'only cash is selectable; other methods are greyed out');
   ok(await page.locator('.pay-chip:disabled').first().getByText('Not available').isVisible(), 'unavailable methods say so, without handles');
   await page.getByRole('button', { name: 'Account', exact: true }).click();

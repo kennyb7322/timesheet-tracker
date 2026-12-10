@@ -207,7 +207,7 @@ export default function BookingFlow({ onBooked, toast }) {
         drivers={drivers} selectedDriverId={preferred?.id} badge={`${drivers.length} car${drivers.length === 1 ? '' : 's'} nearby`} />
       <div className="mt16" />
 
-      <Collapsible title="Find a car (optional)" summary={carSummary} open={!!preferred}>
+      <Collapsible title="Find a car (optional)" summary={carSummary}>
         <FindCar drivers={drivers} loading={!driversLoaded} selectedId={preferred?.id} onSelect={pickDriver} hourly={hourly} demo={demo} />
       </Collapsible>
 

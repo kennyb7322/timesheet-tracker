@@ -118,7 +118,8 @@ async function hOverflow(page) {
   await page.waitForSelector('text=$38.49');
   ok(true, 'standard price matches the worked vector ($38.49)');
   if (SHOTS) { fs.mkdirSync(SHOT_DIR, { recursive: true }); await page.evaluate(() => document.getElementById('main').scrollTo(0, 0)); await page.waitForTimeout(800); await page.screenshot({ path: path.join(SHOT_DIR, 'rider-booking-390x844.png') }); }
-  // find a car
+  // find a car (the section starts collapsed)
+  await page.locator('details.collapse > summary').filter({ hasText: /Find a car/i }).click();
   await page.getByRole('button', { name: /Priya N/ }).click();
   ok(await page.locator('.tier-opt[aria-pressed="true"]').first().innerText().then((t) => /XL/.test(t)), 'choosing a car locks the tier to its vehicle (XL)');
   await page.getByRole('button', { name: /Priya N/ }).click();
@@ -136,11 +137,13 @@ async function hOverflow(page) {
   await page.getByRole('button', { name: 'Increase hire hours' }).click();
   await page.waitForSelector('text=2.5');
   await page.getByRole('button', { name: 'Single trip' }).click();
-  // preferences: exclusive group behaves like radio
+  // preferences: exclusive group behaves like radio (collapsed section)
+  await page.locator('details.collapse > summary').filter({ hasText: /Ride preferences/i }).click();
   await page.getByRole('button', { name: 'Happy to chat' }).click();
   await page.getByRole('button', { name: 'Quiet ride, please' }).click();
   ok(await page.getByRole('button', { name: 'Happy to chat' }).getAttribute('aria-pressed') === 'false', 'exclusive preference group acts like radio');
   // payment: non-cash methods are selectable in demo and labelled as simulated
+  await page.locator('details.collapse > summary').filter({ hasText: /Payment method/i }).click();
   ok(await page.locator('.pay-chip', { hasText: 'Venmo' }).getByText('Demo - simulated').isVisible(), 'non-cash methods labelled "Demo - simulated"');
   await page.locator('.pay-chip', { hasText: 'Venmo' }).click();
   // consent gate
@@ -162,8 +165,9 @@ async function hOverflow(page) {
   ok(await page.getByText('DEMO-101').isVisible(), 'driver card shows vehicle and plate');
   await page.waitForSelector('text=Trip complete', { timeout: 40000 });
   ok(true, 'trip completes through the demo timeline');
-  // pay is gated by the rating step
-  ok(await page.getByRole('button', { name: /^Pay \$/ }).isDisabled(), 'Pay disabled until rated or skipped');
+  // paying never waits for the rating step (rating first just lets a tip ride along)
+  ok(await page.getByRole('button', { name: /^Pay \$/ }).isEnabled(), 'Pay is available straight away, before rating');
+  ok(await page.getByText(/rate first to include a tip/i).count() === 1, 'the card explains that rating first includes a tip');
   await page.getByRole('button', { name: 'Rate', exact: true }).click();
   await page.getByRole('radio', { name: '4 stars' }).click();
   await page.getByRole('button', { name: '$5.00' }).click();

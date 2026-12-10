@@ -170,6 +170,7 @@ Resolution order, later wins: built-in defaults, the PHP file named by `RB_CONFI
 | `public_url` | `RB_PUBLIC_URL` | empty | Canonical origin for Stripe return links; empty = taken from the request's `Host` |
 | `trust_proxy` | `RB_TRUST_PROXY` | bool, `false` | Read the visitor address from `X-Forwarded-For` (only behind a proxy you control) |
 | `trust_proxy_hops` | `RB_TRUST_PROXY_HOPS` | int, `1` | How many proxies append to `X-Forwarded-For` |
+| `demo_max_live` | `RB_DEMO_MAX_LIVE` | int, `300` | Live throwaway demo accounts; a full pool deletes the oldest idle partitions instead of refusing |
 | `proof_quota_mb` | `RB_PROOF_QUOTA_MB` | int, `1024` | Cap on stored proof photos for the whole site (each user also has a 200 MB cap) |
 | `demo_autodispatch_seconds`, `demo_handoff_accept_seconds`, `demo_speed` | `RB_DEMO_AUTODISPATCH_SECONDS`, `RB_DEMO_HANDOFF_ACCEPT_SECONDS`, `RB_DEMO_SPEED` | `20`, `30`, `1.0` | Demo timings; leave as they are |
 | `rate_limit_scale`, `now_offset` | `RB_RATE_LIMIT_SCALE`, `RB_NOW_OFFSET` | `1.0`, `0` | **Tests only. Never set in production** (they weaken rate limits and move the clock) |
@@ -186,7 +187,7 @@ Do not flip `demo` to `false` on a whim. The public site is a proof of concept. 
 
 **2. Understand what the payment methods really are.**
 - **Cash**: always available, recorded as paid when chosen (trust based).
-- **Cash App, Venmo, PayPal, Zelle**: the handles are **one set of handles for the whole site** (yours). The rider pays in that app and taps **I paid**. The server cannot see or verify that payment (`self-reported`), and the money lands with you, not with the driver: you reconcile in each app and settle with drivers outside RideshareB. Only enable a method you will reconcile.
+- **Cash App, Venmo, PayPal, Zelle**: the handles are **one set of handles for the whole site** (yours). The rider pays in that app and taps **I paid**, which only reports it: the trip counts as paid (and as the driver's earnings) when the driver taps **I received the payment**. The server cannot see or verify the transfer, and the money lands with you, not with the driver: you reconcile in each app and settle with drivers outside RideshareB. Only enable a method you will reconcile.
 - **Stripe card**: Checkout Sessions created and confirmed by the server (`/pay`, `/pay/confirm`), amount checked against the stored amount. This code has been tested against a **fake Stripe server only**, never against Stripe itself. The app accepts only keys that start with `sk_`.
 
 **3. Rehearse in Stripe's test mode.** On staging: `demo` false, `stripe_secret` set to a test key (`sk_test_...`), `public_url` set. Complete a full ride with a Stripe test card, confirm the ride shows paid, the amount in the Stripe dashboard equals the receipt (fare plus tip), and a cancelled or abandoned checkout leaves the ride unpaid. Only then swap in the live key, in `rb-config.php` outside the web root, never in a file under the web root, never in git.

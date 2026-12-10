@@ -78,7 +78,6 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
     <div className="page">
       <h1 className="section-title">Where to, {user?.name?.split(' ')[0]}?</h1>
       <p className="section-sub">Ride. Hire by the hour. Hand off deliveries.</p>
-      <InstallPrompt variant="banner" />
 
       {others.length > 0 && (
         <div className="mb12">
@@ -99,6 +98,8 @@ export default function RiderHome({ toast, focusRide, clearFocus, intent, clearI
       {service === 'ride' && <BookingFlow toast={toast} onBooked={setRide} />}
       {service === 'deliver' && <DeliveryBooking toast={toast} onBooked={setRide} />}
       {service === 'freight' && <FreightBooking toast={toast} onBooked={setRide} />}
+      {/* below the form: an install banner on top would push the pickup field down the screen */}
+      <div className="mt16"><InstallPrompt variant="banner" /></div>
     </div>
   );
 }

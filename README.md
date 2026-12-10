@@ -103,7 +103,7 @@ No payment handle or secret is ever committed or shipped in the bundle: the samp
 ## Testing
 
 ```bash
-tests/run_contract.sh                     # 188 contract tests against the PHP API (about 3.5 minutes); PORT=... to change the port
+tests/run_contract.sh                     # contract tests against the PHP API (about 4 minutes); PORT=... to change the port
 tests/integration/run_config_matrix.sh    # demo off with nothing configured, demo on with handles set (they must never surface)
 tests/integration/run_soak.sh 50 30       # 50 threads for 30 s: SQLite locking under concurrency
 tests/run_e2e.sh                          # Playwright specs at 390x844, 360x800 and 1280x800 (needs Playwright's Chromium)
@@ -112,6 +112,10 @@ python3 tools/check_bundle.py --repo      # content hygiene scan of the tracked 
 ```
 
 The contract tests use only the Python standard library and start their own PHP server on an isolated data directory.
+
+The content hygiene scan reads a private word list from a file **outside** the repository (`RB_WORDLIST_FILE`, a git-ignored `.wordlist.local`, or
+`~/.config/rideshareb/wordlist.txt`; see `tools/wordlist.py`). Without it only the old brand names are checked and the scan says so; on a release machine
+set `RB_REQUIRE_WORDLIST=1` so that a missing list fails the build.
 
 ## Build and deploy
 
@@ -138,7 +142,7 @@ Upload the zip's contents to the site's document root on Hostinger, create the d
 ## Limits you should know about
 
 - There is **no map provider and no geocoder**: typed addresses are not looked up, distance for typed addresses is an estimate the user confirms, and the map is labelled "Illustrative route - not live GPS". "Use my location" works only when tapped.
-- Handle-based payments (Cash App, Venmo, PayPal, Zelle) are **self-reported** by the payer; the server cannot verify them. Stripe is the only rail the server confirms, and its code has been tested against a fake Stripe server only.
+- Handle-based payments (Cash App, Venmo, PayPal, Zelle) are **reported** by the payer and confirmed by the driver ("I received the payment"); the server cannot verify them. Stripe is the only rail the server confirms, and its code has been tested against a fake Stripe server only.
 - No email verification, password reset by email, identity checks or driver background checks exist. Do not rely on this build to run a regulated service as it stands.
 
 Maker: You See Solutions. No open-source licence has been granted for this code.

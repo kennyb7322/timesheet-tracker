@@ -42,8 +42,8 @@ The long-press shortcuts on the Android icon are **Book a ride** and **Send a de
 3. **Distance**: when you pick places from the map-point lists the distance is calculated. For typed addresses the app **does not look addresses up**, so you confirm an **Estimated distance (mi)**. Drivers see the distance and the fare before they accept, so please be honest with it.
 4. **When**: **Now**, or **Schedule** a date and time from 15 minutes to 30 days ahead. A scheduled request nobody has accepted is cancelled 30 minutes after the pickup time.
 5. **Car**: Standard, XL or Lux. Passengers are limited to the car's capacity (Standard 3, XL 5, Lux 3).
-6. Preferences (for example "Quiet ride, please", "Extra luggage" or "Wheelchair-accessible vehicle"; they are requests, not guarantees), notes, and the consent tick. **Share my phone** lets your driver see your number while the trip is live.
-7. Review the fare. It is an **estimate** until the trip ends. Tap **Request**.
+6. **Ride preferences and notes** (for example "Quiet ride, please", "Extra luggage" or "Wheelchair-accessible vehicle"; they are requests, not guarantees), **Phone and trusted contact** and **Payment method** are folded away with a one-line summary; tap one to change it. **Share my phone** lets your driver see your number once they have arrived, while the trip is live.
+7. Review the fare. It is an **estimate** until the trip ends. Tick the consent line next to the Request button (if something is missing, the hint under the button takes you to it), then tap **Request**. Once a driver is on the way, **Share your trip** gives you a tracking link to send to a friend.
 
 While you wait you see a countdown. If no driver accepts, you get a "No driver found" screen with **Try again**, which books the same details again.
 
@@ -112,7 +112,7 @@ Turn on driving in **Account** (become a driver), add a vehicle, then switch to 
 5. **Deliveries**: **Go to pickup**, **Enter pickup PIN** (4 digits from the sender), **In transit**, optionally **Offer relay hand-off** (a meet address and note, then a hand-off PIN is shown large for the second driver), and **Deliver**: enter the recipient's delivery PIN, or for door drop-offs take a **proof photo** (resized on your phone to under 400 KB). **Report a problem** logs an exception to the custody timeline.
 6. **Relay hand-off offers**: open offers appear in a separate list. Accept by typing the hand-off PIN the first driver shows you. After a hand-off the first driver sees only areas, no contact details.
 7. **Cancel**: before the trip starts, cancelling releases the job back to the list. Too many cancels temporarily stop you accepting new jobs.
-8. **Earnings**: take-home, paid trips, gross, tips; amounts **awaiting payment**; tips given outside the app; fuel spend and net after fuel; jobs by kind and a list of completed jobs with how each was paid (cash and self-reported payments are labelled unverified).
+8. **Earnings**: take-home, paid trips, gross, tips; amounts **awaiting payment**; tips given outside the app; fuel spend and net after fuel; jobs by kind and a list of completed jobs with how each was paid (cash is labelled unverified; for Cash App, Venmo, PayPal and Zelle jobs tap **I received the payment** when the money arrives: until then they stay under awaiting payment).
 9. **Fuel**: log date, gallons, price per gallon, optional total, odometer and station; the summary shows spend, gallons, average price and logs.
 
 *Demo*: simulated requests are always available to accept, labelled with the sender "Demo Sender", so the list is never empty.

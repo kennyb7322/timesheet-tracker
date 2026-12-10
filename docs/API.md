@@ -92,13 +92,16 @@ prefix. Keys are stored hashed, never as raw IPs.
 | Bucket | Applies to | Key | Limit |
 |--------|-----------|-----|-------|
 | `login` | `POST /auth/login` (every attempt) | client | 10 per 10 minutes |
-| `login_email` | **failed** logins, checked **before** the password is verified | sha256(lower-case email) | 10 failures per 15 minutes |
+| `login_email` | **failed** logins, checked **before** the password is verified | sha256(lower-case email **and client**) | 10 failures per 15 minutes. A hard lock for the source of the failures only: failures from other addresses never lock the owner out |
+| `login_email_all` | **failed** logins, slows guessing spread over many addresses | sha256(lower-case email) | 60 failures per hour; applies only to a client address that has **not** signed in to that account in the last 14 days (a familiar address is never refused for failures from elsewhere) |
 | `pwcheck` | **wrong password** on `DELETE /auth/me` and `PUT /auth/password` (also counts into `login`) | user id | 5 failures per 15 minutes |
-| `auth_global` | login, signup and password checks, circuit breaker for the costly hash | site wide | 120 per minute |
+| `hash_ip` | every costly password hash or verify (login, signup, password change, account deletion) | client | 30 per minute |
+| `auth_global` | the same hash operations, circuit breaker for a shared host's CPU | site wide | 120 per minute |
 | `signup` | `POST /auth/signup` (every attempt) | client | 5 per hour |
-| `demo` | `POST /demo/login` | client | 20 per hour (plus a cap of 300 live throwaway accounts) |
+| `demo` | `POST /demo/login` | client | 20 per hour. Capacity never refuses a visitor: one client address keeps at most 6 live partitions (its oldest is deleted to make room) and, at 300 live accounts (config `demo_max_live`), the oldest idle partitions are deleted instead of answering `503` |
 | `quote` | `POST /rides/quote` | client | 240 per minute |
-| `browse` | `GET /rides/nearby`, `/rides/available`, `/rides/handoffs` | client and user | 60 per minute each |
+| `browse` | `GET /rides/nearby`, `/rides/available`, `/rides/handoffs` | client and user | 60 per minute each; `/rides/nearby` is **10 per minute and 120 per hour per user** |
+| `accept_day` | `POST /rides/{id}/accept`, counted after a job is really taken | user | 60 per 24 hours (`429`) |
 | `read` | every other authenticated `GET` | client | 600 per minute |
 | `write` | every other `POST`/`PUT`/`DELETE` | client | 120 per minute |
 | `track` | `GET /track/{share_token}` | client | 60 per minute |
@@ -108,7 +111,9 @@ prefix. Keys are stored hashed, never as raw IPs.
 | PIN guard | pickup, handoff accept, deliver | ride, scope, user | SPEC 4.4 (5 wrong tries then a 10 minute lock; lifetime caps) |
 
 Exceeded: `429 {"detail":"Too many requests. Try again later."}` plus `Retry-After` (the message may be more specific
-for quotas and cooldowns). `login_email` and `pwcheck` count only failures. Test knobs: config `rate_limit_scale`
+for quotas and cooldowns). `login_email`, `login_email_all` and `pwcheck` count only failures. `hash_ip` and `auth_global` are spent only
+when a hash really runs, after every cheap check (validation, existing e-mail, per-user and per-email limits), and the client
+budget is spent first, so a refused request never feeds the shared counter and one address can never fill it alone (30 < 120). Test knobs: config `rate_limit_scale`
 and `now_offset` (SPEC 2.3), never set in production.
 
 ### 1.5 Types and units
@@ -133,11 +138,18 @@ Ride JSON is built for the caller. Three views exist; an endpoint states which o
 | Core: ids, kind, mode, tier, status, milestones, schedule (`scheduled_time`, `scheduled_at`), `expires_at`, fares, `payment_method`, `payment_status`, `payment_reference`, `item_size`, `leave_with`, `relay`, `preferences`, `passengers`, `duration_hours`, `est_minutes`, `distance_miles`, `stops_count`, `stops_done`, `upcoming` | yes | yes | yes |
 | Addresses and coordinates | exact | exact **for the viewer's own leg only** (rule A) | **areas only** (`rb_area`, SPEC 5.7); coordinates rounded to 2 decimals (about 1 km); `stops: []` |
 | `item_desc` | yes | yes | `""` |
-| Contact and free text: `notes`, `recipient_name`, `recipient_phone`, `handoff_instructions`, `share_contact_*`, `consent`, rider `phone` | yes | only for the **current custodian** while status is accepted/arriving/in_progress (rule B); otherwise `""` / `false` | `""` / `false` |
+| Contact and free text: `notes`, `recipient_name`, `recipient_phone`, `handoff_instructions`, `share_contact_*`, `consent`, rider `phone` | yes | only for the **current custodian** once the driver has arrived: status `arriving` or `in_progress` (rule B, staged release below); otherwise `""` / `false` | `""` / `false` |
 | `pins`, `share_token` | yes (keys present) | **keys absent** | **keys absent** |
 | `handoff.pin` | never | only the driver who offered it | never |
 | `legs`, `custody_events` | yes | yes (`legs[].from/to` exact only on the viewer's own leg, areas otherwise) | `[]` |
-| `rider` object | omitted | RiderMini (full name; `phone` per rule B and `share_phone`) | RiderMini with **first name only**, no phone |
+| `rider` object | omitted | RiderMini (full name; `phone` per rule B and `share_phone`; **first name only** while the stage below applies) | RiderMini with **first name only**, no phone |
+
+**Staged release to the custodian.** Accepting is open to anyone who signs up, so a job does not hand over a person's details at once:
+`upcoming` (accepted, `scheduled_at` more than 60 minutes away): pickup and drop-off are **areas** with 2-decimal coordinates, `stops: []`,
+no contact fields, rider first name only. Once the job is within the hour the next stage applies and the same call returns it. `enroute`
+(accepted and on the way): the **exact pickup** (to get there), the drop-off as an **area**, no `stops`, no contact fields, rider first name only.
+From `arriving` ("I've arrived") on: exact addresses, stops, notes, recipient, hand-off instructions, `share_contact_*`, the rider's full name
+and, with `share_phone`, the phone. Demo deliveries carry their PIN hint in `handoff_instructions`, so it shows from `arriving` as well.
 | `driver` object | yes (live position per rule C) | yes (no position) | `null` |
 | `preferred_driver_id`, `reserved_until` | yes | `null` | `null`; the preferred driver gets `reserved_for_me: true` instead |
 | `pickup_distance_mi`, `pickup_eta_min` | `null` | `null` | driver-relative (3.4) |
@@ -302,7 +314,7 @@ Field notes:
 - `rider` appears only in `involved` and `browse` views. `my_rating` is `{stars,tip,comment,at}` or `null`.
 - `stops_count`/`stops_done`: number of intermediate stops and how many the driver has marked reached.
   `end_requested_at`: ISO time the rider asked to end an hourly hire (3.4 `report`), else `null`.
-- `payment_reference`: `""` until paid, then `demo|cash|self-reported|stripe`; drivers' UIs label `self-reported` and
+- `payment_reference`: `""` until paid or reported, `reported` while a rider's "I paid" awaits the driver, then `demo|cash|driver-confirmed|stripe`; drivers' UIs label `cash` and
   `cash` payments as unverified.
 - `pickup_distance_mi`/`pickup_eta_min` (browse only): distance from the caller's last position to the **rounded**
   pickup point (so it cannot be used to locate the exact address), 0.1 mi steps, and `max(2, round(mi / 0.4))` minutes;
@@ -313,7 +325,7 @@ Field notes:
 ### 2.11 Other
 - **Payment** (history): `{id, ride_id, amount, method, status, reference, created_at}`; `status` is
   `pending|paid|failed` (`failed` marks a pending payment that was replaced when the rider switched method);
-  `reference` is a short label (`"demo"`, `"cash"`, `"self-reported"`, `"stripe"`), never a handle, deeplink or provider id.
+  `reference` is a short label (`"demo"`, `"cash"`, `"reported"`, `"driver-confirmed"`, `"stripe"`), never a handle, deeplink or provider id.
 - **FuelLog**: `{id, driver_id, date, gallons, price_per_gallon, total, odometer, station, created_at}`;
   `odometer` is an integer or `null`.
 
@@ -400,8 +412,9 @@ anonymised and demo domains) -> `422`; `phone` <=24 chars of `0-9+()-. `; `passw
 UNIQUE collision is a `409`, never `500`); `422` for the rest.
 
 **POST /auth/login** `{email, password}` -> `200 {token, user, expires_in}`; `401 "Incorrect email or password"` (same
-message and similar timing for unknown email; demo accounts cannot log in). The per-email failure limiter is checked
-before the hash is verified (1.4).
+message and similar timing for unknown email; demo accounts cannot log in). The per-(email, client) failure lock and, for
+unfamiliar addresses, the per-email cap are checked before the hash is verified (1.4); a client that has signed in to the
+account before is not refused because of failures from other addresses.
 
 **POST /auth/logout-all** (no body) -> `200 {"ok":true}`. Sets `tokens_valid_after = now`: every token of the account,
 including the caller's, stops working. `403 "Demo accounts cannot do that"` for demo accounts.
@@ -446,10 +459,14 @@ caller (one generic message for every failure). `item_size` and `relay` only aff
 at most 20, nearest first, excluding the caller. Only **live** drivers with a known position, in the caller's partition
 (rule D), plus the simulated drivers in demo mode. Item:
 `{id, name, rating, rating_count, avatar_color, lat, lng, hourly_rate, eta_min, distance_mi, vehicle, is_demo}`
-where `name` is "First L.", `vehicle` is a Vehicle with `plate` set to `""`, **`lat/lng` rounded to 3 decimals** (about
-100 m), `distance_mi` rounded to 0.1, `eta_min = max(2, round(distance_mi / 0.4))`. The simulated drivers are positioned
-**around the requested point** (SPEC 6.3), so ETAs are sensible anywhere. `400` bad `tier`; `422` bad `lat`/`lng`.
-Bucket `browse`.
+where `id` is an **opaque handle** (`h` + 20 hex): a per-viewer HMAC of the driver, valid for the current 30-minute window and the
+one before, never the account id, different for every viewer, so it can neither be matched across viewers nor followed over time;
+its only use is as `preferred_driver_id` in `POST /rides/quote` and `POST /rides` (an integer id is still accepted there). `name` is
+"First L.", `vehicle` is a Vehicle with `plate` set to `""`, **`lat/lng` snapped to 2 decimals** (a grid cell of about 1 km), and
+`distance_mi` (rounded to 0.1) and `eta_min = max(2, round(distance_mi / 0.4))` are measured to the **cell**, never to the exact
+point. Drivers more than **15 miles** from the query point are never listed. The simulated drivers are positioned **around the
+requested point** (SPEC 6.3), so ETAs are sensible anywhere. `400` bad `tier`; `422` bad `lat`/`lng`. Rate limited per user
+(1.4: 10 per minute, 120 per hour).
 
 ### 3.4 Rides: create, list, drive, lifecycle
 
@@ -475,7 +492,7 @@ Bucket `browse`.
 | `consent` | bool. **Required true** for `kind=ride`; else `422` "Consent is required to share trip status with your driver" |
 | `share_phone` | bool: let the current driver see the rider's account phone while the job is live. Default `true` for `ride` and `freight`, `false` for `delivery` |
 | `share_contact_name` (<=60), `share_contact_phone` (<=24) | optional trusted contact; shown only to the current driver while live. The server never contacts them: the rider shares the tracking link themselves |
-| `preferred_driver_id` | optional ("find a car"). The driver must be live, serve the tier, be in the caller's partition and not be the caller; any failure is one generic `422 "Driver unavailable"`. The hourly fare uses that driver's rate (30-100) and is **not** re-priced if another driver accepts after the 120 s window (drivers see the fare before accepting) |
+| `preferred_driver_id` | optional ("find a car"): the opaque handle from `/rides/nearby` (or an integer account id). The driver must be live, serve the tier, be in the caller's partition and not be the caller; any failure, including a handle issued to someone else or an expired one, is one generic `422 "Driver unavailable"`. The hourly fare uses that driver's rate (30-100) and is **not** re-priced if another driver accepts after the 120 s window (drivers see the fare before accepting) |
 | delivery only: `item_desc` | required, 1-120 |
 | `item_size` | `small|medium|large`, default `small` (`400` otherwise) |
 | `recipient_name` | required, 1-60 |
@@ -691,17 +708,25 @@ Response keys: `ride_id, amount, method, label, payment_status, demo, handle, de
 | Case | `payment_status` | Details |
 |------|------------------|---------|
 | Demo mode, any non-cash method | `paid` | `demo:true`, `handle:""`, `deeplink:""`, `instructions:"Demo - no money moves"`. Payment row `reference:"demo"` |
-| Cash App / Venmo / PayPal / Zelle configured (demo off) | `pending` | `demo:false`, `handle` and `deeplink` built from the configured handle (Zelle: `deeplink:""`), `instructions` text, `confirm_required:true`. Becomes `paid` only after `/pay/confirm` (honour system, `reference:"self-reported"`: the rider says "I paid"; the platform cannot see the transfer) |
+| Cash App / Venmo / PayPal / Zelle configured (demo off) | `pending` | `demo:false`, `handle` and `deeplink` built from the configured handle (Zelle: `deeplink:""`), `instructions` text, `confirm_required:true`. `/pay/confirm` (the rider's "I paid") only **reports** the payment (`payment_reference:"reported"`, still `pending`, `reported:true`); it becomes `paid` (`reference:"driver-confirmed"`) when a driver of the trip confirms receipt with `/pay/received`. The platform cannot see these transfers, so an unverified report never counts as earnings |
 | Stripe configured (demo off) | `pending` | `checkout_url`, `session_id`, `confirm_required:true`. The server creates a Stripe Checkout Session with curl using the configured secret (SPEC 5.6) |
 | Cash | `paid` | Cash is auto-paid when the ride completes; response has `already_paid:true`, `instructions:"Pay your driver in cash."` |
 | Not configured and demo off | - | `409 "This payment method is not available"` |
 
-**POST /rides/{id}/pay/confirm** (rider only) -> `200 {ride_id, amount, method, label, payment_status:"paid"}`.
-- Handle methods: body `{}`; needs a pending Payment from `/pay` (`409 "Start payment first"`); sets Payment and ride `paid`.
+**POST /rides/{id}/pay/confirm** (rider only) -> `200 {ride_id, amount, method, label, payment_status, ...}`.
+- Handle methods: body `{}`; needs a pending Payment from `/pay` (`409 "Start payment first"`); records the report: `200 {payment_status:"pending", reported:true, message}`
+  and the ride shows `payment_reference:"reported"`. Calling `/pay` again returns the same pending Payment with `reported:true` and **no** handle or deeplink.
+  The rider may still switch method (cash or another app), which replaces the report. Nothing is paid and no earnings are counted until the driver confirms.
 - Stripe: body `{session_id}` must equal the session stored on the pending Payment (`422` otherwise); the server fetches the
   session from Stripe and requires `payment_status=="paid"`, `client_reference_id==ride id`, currency usd and
   `amount_total==` the **stored** cents (else `409 "Payment not completed yet"`; Stripe unreachable `502`).
 - Simulated, cash, or already paid: idempotent `200`.
+
+**POST /rides/{id}/pay/received** (a driver who drove a leg of the completed trip) -> `200 {ride_id, amount, method, label, payment_status:"paid"}`.
+The driver confirms that a Cash App, Venmo, PayPal or Zelle payment arrived. Works whether or not the rider tapped "I paid" first (a pending
+Payment is marked paid; without one a paid Payment is created), sets Payment and ride `paid` with `reference:"driver-confirmed"` and from then
+on the trip counts in `/drivers/earnings` (`paid_trips`, `gross`, `take_home`). `404` for anyone else, `409` before completion, `409` for
+`stripe` (confirmed by Stripe only) and `cash` (recorded automatically). Idempotent.
 
 ### 3.8 Public tracking (no auth)
 
@@ -756,7 +781,7 @@ two legs: a documented simplification). Only rides with `payment_status = paid` 
 the **charged** tips (`tip_charged`) of paid rides on which the caller was the final driver; `net_after_fuel = take_home - fuel_spend`
 (rounded to 2 decimals). `unpaid_gross` is the shares of completed rides that are not yet paid; `unsettled_tips` is tips recorded but not
 charged through the app, plus tips on unpaid rides. `completed_trips` and `jobs_by_kind` count every completed job that includes one of
-the caller's legs. Payments by `self-reported` handle or `cash` are unverified; the UI says so.
+the caller's legs. Payments by handle are reported by the rider and confirmed by the driver; `cash` is unverified; the UI says so.
 
 **POST /drivers/fuel** `{date?, gallons, price_per_gallon, total?, odometer?, station?}` -> `201 FuelLog`. `date` `YYYY-MM-DD` (default today UTC, not
 more than 1 day in the future); `gallons` 0 < g <= 200; `price_per_gallon` 0 < p <= 20; `total` optional (default `round(gallons*price,2)`; when
@@ -791,7 +816,7 @@ Full actor/transition table and expiry rules: SPEC 4.
 |------|--------|-----|
 | Errors | pydantic lists with 422 | `{"detail": string}`; state conflicts are `409` (ride taken, finished, duplicate email); rides you may not see are `404` |
 | Timestamps | naive local-looking ISO | ISO UTC with `Z` |
-| `/rides/nearby` | public, full driver names and plates | auth required, live drivers only, "First L.", no plate, 3-decimal coordinates |
+| `/rides/nearby` | public, full driver names and plates | auth required, live drivers within 15 miles only, "First L.", no plate, opaque per-viewer handle instead of the id, 2-decimal coordinates |
 | `ride.rider` for drivers | full user incl. email, phone | RiderMini; phone only to the current driver while live and shared |
 | `GET /rides/{id}` | any driver could read any ride | only parties, or eligible drivers for an open request / hand-off |
 | `/rides/available` | exact addresses, any user | coarse addresses, eligible live drivers with a serving vehicle |
@@ -810,7 +835,7 @@ Full actor/transition table and expiry rules: SPEC 4.
 - **Demo isolation**: `/demo/login` mints throwaway accounts in a `pair` partition; demo and real data never mix; real
   payment rails are off while demo is on; demo accounts cannot rename themselves or change role.
 - **Location privacy**: driver position only to the rider while a ride is live; `position_at` heartbeat (live = 300 s); nearby coordinates
-  rounded to 3 decimals; positions cleared on going offline.
+  snapped to 2 decimals, an opaque per-viewer handle instead of the id and a 15-mile radius; positions cleared on going offline.
 - **Browse view is coarse** (areas, 2-decimal coordinates, first name, no contact data, no reservation fields); contact data goes only to the
   current custodian; leg-scoped addresses; involved views drop to areas after 7 days.
 - **404 instead of 403** for rides a caller may not see; generic `422 "Driver unavailable"`.

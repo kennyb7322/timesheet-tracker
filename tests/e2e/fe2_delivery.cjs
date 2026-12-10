@@ -92,11 +92,13 @@ const digitsOf = async (page, name) => {
   await card.getByRole('button', { name: /Accept delivery/ }).click();
   await d1.getByTestId('active-job').waitFor();
   ok(await d1.getByText('Ferry Building').count() > 0, 'after accepting, the exact pickup address is shown');
-  ok(await d1.getByText('Sam Lee').count() > 0 && await d1.getByText('+14155550123').count() > 0, 'recipient name and phone are visible to the current driver');
+  ok(await d1.getByText('Sam Lee').count() === 0 && await d1.getByText('+14155550123').count() === 0, 'recipient name and phone are held back while the driver is on the way');
 
   step('Driver 1: arrive, wrong pickup PIN is refused, right PIN confirms custody');
   await d1.getByRole('button', { name: "I've arrived at pickup" }).click();
   const pinField = d1.getByLabel('Pickup PIN');
+  await pinField.waitFor();
+  ok(await d1.getByText('Sam Lee').count() > 0 && await d1.getByText('+14155550123').count() > 0, 'recipient name and phone are visible to the current driver once they have arrived');
   await pinField.waitFor();
   const wrong = pickupPin === '0000' ? '1111' : '0000';
   await pinField.fill(wrong);
