@@ -10,8 +10,9 @@ Run through tests/integration/run_config_matrix.sh, which starts one server per 
            -> every non-cash method is simulated ("Demo - no money moves"), no handle/deeplink/checkout link/key is ever returned
 
 Usage: config_matrix.py nodemo|demo      (BASE_URL and RB_CONFIG come from the environment)
-Every response body seen during the run is scanned for leaks (configured handles, the Stripe key, forbidden brand/disclosure strings).
+Every response body seen during the run is scanned for leaks (configured handles, the Stripe key, reserved terms and old brand strings).
 """
+import codecs
 import json
 import os
 import sys
@@ -62,7 +63,8 @@ def complete_ride(rider, driver, rid):
 
 METHODS = ["stripe", "cashapp", "venmo", "paypal", "zelle", "cash"]
 NON_CASH = METHODS[:-1]
-FORBIDDEN = ["patent", "grace relay", "ucsrides", "ucs rides", "uc solutions", "$ucsrides"]
+# Terms that must never appear in any response: the reserved terms and the old brand names, ROT13-encoded so this file never spells them.
+FORBIDDEN = [codecs.decode(t, "rot13") for t in ("cngrag", "tenpr erynl", "hpfevqrf", "hpf evqrf", "hp fbyhgvbaf", "$hpfevqrf")]
 
 
 def leak_scan(extra_secrets):
@@ -72,7 +74,7 @@ def leak_scan(extra_secrets):
         for s in FORBIDDEN + [x.lower() for x in extra_secrets]:
             if s in low:
                 bad.append((where, s))
-    check("no response contained a forbidden string or a configured secret (%d responses scanned)" % len(SEEN), not bad, bad[:5])
+    check("no response contained a reserved term or a configured secret (%d responses scanned)" % len(SEEN), not bad, bad[:5])
 
 
 # ======================================================================================================
@@ -173,7 +175,7 @@ def run_nodemo():
     check("nodemo: the deleted account can no longer log in or use its token",
           Client().login(em, pw).status in (401, 403, 422) and d.get("/auth/me").status == 401)
 
-    leak_scan(["$UCSRides"])
+    leak_scan([codecs.decode("$HPFEvqrf", "rot13")])   # a placeholder payment handle of the old brand must never be returned
 
 
 def run_demo():

@@ -3,7 +3,7 @@
 React 19 + Vite + vite-plugin-pwa. Talks to the PHP API in `server/api` (contract: `docs/API.md`, behaviour: `docs/SPEC.md`).
 
 ```
-npm install --legacy-peer-deps
+npm ci                                 # frontend/.npmrc sets legacy-peer-deps (vite-plugin-pwa lags the Vite major)
 npm run lint && npm run build          # dist/ is served by Apache or by `php -S ... server/dev_router.php`
 npm run dev                            # Vite; /api is proxied to RB_API_ORIGIN (default http://127.0.0.1:8100)
 ```
@@ -24,6 +24,7 @@ npm run dev                            # Vite; /api is proxied to RB_API_ORIGIN 
 | `track/TrackPage.jsx` | Public tracking page for `/?track=<token>` (no sign-in, redacted, refreshes every 8 s) |
 | `demo/`, `../demo.html` | Side-by-side demo page (rider and driver frames, one shared demo group); built as a second Vite entry |
 | `pwa/` | `installStore.js` (captures `beforeinstallprompt`), `InstallPrompt`, `IosInstallSheet` |
+| `sw.js` | The service worker (injectManifest): app-shell precache and a navigation fallback; `/api` is never cached |
 
 Deep links: `/?go=ride|deliver|freight`, `/?track=<token>`, `/?as=rider|driver[&pair=<hex>]`, `/?paid=<id>&session_id=...`.
 

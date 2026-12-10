@@ -4,7 +4,7 @@
  * Usage: php pin_guard_check.php <phase 1|2> ; env RB_DATA_DIR (isolated) and RB_NOW_OFFSET (phase 2 runs 601+ s later).
  */
 define('RB_APP', true);
-require __DIR__ . '/../../../server/api/lib/bootstrap.php';
+require ((getenv('RB_API_DIR') ?: __DIR__ . '/../../../server/api') . '/lib/bootstrap.php');   // RB_API_DIR: test an assembled bundle instead of the source tree
 
 $phase = (int)($argv[1] ?? 1);
 $fails = 0;

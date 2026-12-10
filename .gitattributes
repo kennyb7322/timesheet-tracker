@@ -1,0 +1,6 @@
+# Scripts run inside Linux containers and shells: never CRLF
+*.sh text eol=lf
+docker/* text eol=lf
+Dockerfile text eol=lf
+start.sh text eol=lf
+*.php text eol=lf

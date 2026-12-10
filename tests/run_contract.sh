@@ -75,8 +75,8 @@ if [ -z "${RB_SKIP_DATADIR:-}" ]; then datadir_phase || exit 1; fi
 
 # ---- phase 0b: PIN guard accounting that part 2's endpoints use (no HTTP endpoint of the core exercises it) ----
 PGD="$TMP/pinguard"; mkdir -p "$PGD"
-RB_DATA_DIR="$PGD" php "$ROOT/tests/contract/php/pin_guard_check.php" 1 || exit 1
-RB_DATA_DIR="$PGD" RB_NOW_OFFSET=601 php "$ROOT/tests/contract/php/pin_guard_check.php" 2 || exit 1
+RB_API_DIR="$APPDIR" RB_DATA_DIR="$PGD" php "$ROOT/tests/contract/php/pin_guard_check.php" 1 || exit 1
+RB_API_DIR="$APPDIR" RB_DATA_DIR="$PGD" RB_NOW_OFFSET=601 php "$ROOT/tests/contract/php/pin_guard_check.php" 2 || exit 1
 
 export RB_CONFIG="$TMP/config.php"
 export RB_DATA_DIR="$TMP/data"

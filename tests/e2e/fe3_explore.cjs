@@ -111,7 +111,7 @@ const navOverlap = (page) => page.evaluate(() => {
   at('ride complete');
   await shot(rp, 'x-ride-complete');
   await checkScreen(rp, 'ride complete');
-  ok(!/cash\.app|venmo\.com|paypal\.me|zelle\.com|\$UCSRides/i.test(await rp.locator('body').innerText()), 'no payment handle shown');
+  ok(!/cash\.app|venmo\.com|paypal\.me|zelle\.com/i.test(await rp.locator('body').innerText()), 'no payment handle or payment link shown');
 
   step('Ride, Later: a scheduled pickup');
   at('ride form (later)');

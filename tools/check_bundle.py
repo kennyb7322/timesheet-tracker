@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Release checks for the RideshareB deployment bundle (Python 3.11, standard library only).
 
-    python3 tools/check_bundle.py [DIR]              check dist-hostinger (default) : structure, forbidden words, secrets, .htaccess
+    python3 tools/check_bundle.py [DIR]              check dist-hostinger (default) : structure, reserved terms, secrets, .htaccess
     python3 tools/check_bundle.py DIR --zip FILE     also check that the zip holds exactly the files listed in DIR/MANIFEST.json
-    python3 tools/check_bundle.py --repo             scan the files tracked by git for the forbidden words and old brand names
+    python3 tools/check_bundle.py --repo             scan the files tracked by git for the reserved terms and old brand names
 
 Exit status 0 = every check passed, 1 = at least one failed (each failure is printed).
 
 What it checks
   1. structure   required files exist; nothing that must never ship (config.php, tests, databases, keys, source maps, dotfiles
                  other than .htaccess, node_modules, Python files).
-  2. words       the brief's disclosure rule (held ROT13-encoded below, so this file never spells the terms) plus the old brand names.
+  2. words       the reserved terms of the release process (held ROT13-encoded below, so this file never spells them) plus the old brand names.
   3. secrets     private key blocks, live or test payment keys, fixed demo passwords, cloud and VCS tokens.
   4. .htaccess   the policy lines (CSP, headers, deny rules, caching) AND a small simulation of the rewrite rules against the real
                  bundle tree, to prove that lib/, config files, databases and dotfiles are denied. There is no Apache in the
@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -35,16 +36,16 @@ ROOT = Path(__file__).resolve().parent.parent
 # Terms that must never ship. ROT13 on purpose: decoded at run time, never written out in this repository.
 # --------------------------------------------------------------------------------------------------------------------------
 _ROT = lambda s: codecs.decode(s, "rot13")  # noqa: E731
-DISCLOSURE_TERMS = [  # (label, regex source after decoding)
-    ("disclosure term 1", _ROT("cngrag")),
-    ("disclosure term 2", _ROT("tenpr") + r"[\s_-]*" + _ROT("erynl")),
-    ("disclosure term 3", _ROT("pynvz")),
+RESERVED_TERMS = [  # (label, regex source after decoding)
+    ("reserved term 1", _ROT("cngrag")),
+    ("reserved term 2", _ROT("tenpr") + r"[\s_-]*" + _ROT("erynl")),
+    ("reserved term 3", _ROT("pynvz")),
 ]
 OLD_BRAND_TERMS = [
     ("old brand 1", _ROT("hpf") + r"[\s_-]*" + _ROT("evqrf")),
     ("old brand 2", r"\b" + _ROT("hp") + r"[\s_-]+" + _ROT("fbyhgvbaf")),
 ]
-WORD_PATTERNS = [(label, re.compile(src.encode(), re.I)) for label, src in DISCLOSURE_TERMS + OLD_BRAND_TERMS]
+WORD_PATTERNS = [(label, re.compile(src.encode(), re.I)) for label, src in RESERVED_TERMS + OLD_BRAND_TERMS]
 
 SECRET_PATTERNS = [
     ("PEM private key or certificate block", re.compile(rb"-----BEGIN [A-Z ]+-----")),
@@ -56,14 +57,15 @@ SECRET_PATTERNS = [
     ("AWS access key", re.compile(rb"\bAKIA[0-9A-Z]{16}\b")),
     ("GitHub token", re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{20,}")),
     ("Slack token", re.compile(rb"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
-    ("placeholder payment handle", re.compile(rb"\$UCSRides", re.I)),
+    ("placeholder payment handle of the old brand", re.compile(b"\\$" + _ROT("hpfevqrf").encode(), re.I)),
 ]
 
 REQUIRED_FILES = [
     "index.html", "demo.html", "privacy.html", "manifest.webmanifest", "sw.js", "registerSW.js", "theme-init.js", "favicon.svg",
     "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png",
     ".htaccess", "assets/.htaccess", "MANIFEST.json",
-    "api/index.php", "api/config.sample.php", "api/.htaccess", "api/lib/.htaccess", "api/lib/bootstrap.php", "api/lib/routes_system.php",
+    "api/index.php", "api/config.sample.php", "api/.htaccess", "api/lib/.htaccess", "api/lib/bootstrap.php", "api/lib/config.php",
+    "api/lib/routes_system.php",
 ]
 FORBIDDEN_PATHS = [  # regexes over the POSIX relative path
     (r"^api/config\.php$", "real configuration file"),
@@ -98,6 +100,9 @@ class Report:
     def fail(self, msg: str) -> None:
         self.failures.append(msg)
         print("FAIL  " + msg)
+
+    def check(self, cond: bool, ok_msg: str, fail_msg: str | None = None) -> None:
+        (self.ok if cond else self.fail)(ok_msg if cond or fail_msg is None else fail_msg)
 
 
 def files_under(root: Path) -> list[str]:
@@ -284,9 +289,9 @@ def check_htaccess(root: Path, report: Report) -> None:
         ('Header set Cache-Control "no-cache"', "html shell not cached"),
     ]
     for needle, label in required:
-        (report.ok if needle in text else report.fail)(".htaccess: " + label)
+        report.check(needle in text, ".htaccess: " + label)
     csp_count = text.count("Content-Security-Policy")
-    (report.ok if csp_count == 1 else report.fail)(".htaccess: exactly one CSP header")
+    report.check(csp_count == 1, ".htaccess: exactly one CSP header")
     if re.search(r"unsafe-eval|script-src[^;]*unsafe-inline|\*\s*;", text):
         report.fail(".htaccess: CSP allows unsafe-eval, inline scripts or a wildcard")
     assets = root / "assets" / ".htaccess"
@@ -343,12 +348,12 @@ def check_htaccess(root: Path, report: Report) -> None:
     ]
     for label, url, kw, want in cases:
         out, detail = site.resolve(url, **kw)
-        (report.ok if out in want else report.fail)("htaccess simulation: %s -> %s (%s)" % (label, out, detail))
+        report.check(out in want, "htaccess simulation: %s -> %s (%s)" % (label, out, detail))
 
 
 def check_structure(root: Path, rels: list[str], report: Report) -> None:
     missing = [r for r in REQUIRED_FILES if r not in rels]
-    (report.fail if missing else report.ok)("structure: required files present" if not missing else "structure: missing " + ", ".join(missing))
+    report.check(not missing, "structure: required files present", "structure: missing " + ", ".join(missing))
     bad = []
     for rel in rels:
         for pat, why in FORBIDDEN_PATHS:
@@ -359,10 +364,26 @@ def check_structure(root: Path, rels: list[str], report: Report) -> None:
         report.fail("structure: must not ship: " + "; ".join(bad[:12]))
     else:
         report.ok("structure: no config.php, tests, databases, keys, source maps, scripts or dotfiles in the bundle")
+    # the API tree must be complete: every tracked file under server/api except the real config and tests is in the bundle
+    tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "server/api"], capture_output=True).stdout.decode().split("\0")
+    expect = {"api/" + t[len("server/api/"):] for t in tracked if t.startswith("server/api/")}
+    expect = {e for e in expect if e != "api/config.php" and not e.startswith("api/tests/")}
+    if expect:
+        gone = sorted(expect - set(rels))
+        report.check(not gone, "structure: every tracked server/api file is in the bundle", "structure: tracked API files missing from the bundle: %s" % gone[:8])
+    php = shutil.which("php")
+    if php:
+        bad = []
+        for r in rels:
+            if r.endswith(".php"):
+                p = subprocess.run([php, "-l", str(root / r)], capture_output=True, text=True)
+                if p.returncode != 0:
+                    bad.append(r)
+        report.check(not bad, "structure: php -l clean on %d PHP files" % sum(1 for r in rels if r.endswith(".php")), "structure: PHP syntax errors in %s" % bad)
     php_ok = all(r.startswith("api/") for r in rels if r.endswith(".php"))
-    (report.ok if php_ok else report.fail)("structure: PHP files only under api/")
+    report.check(php_ok, "structure: PHP files only under api/")
     lib_htaccess = (root / "api/lib/.htaccess").exists()
-    (report.ok if lib_htaccess else report.fail)("structure: api/lib/.htaccess present")
+    report.check(lib_htaccess, "structure: api/lib/.htaccess present")
 
 
 def check_manifest(root: Path, rels: list[str], report: Report) -> None:
@@ -377,7 +398,7 @@ def check_manifest(root: Path, rels: list[str], report: Report) -> None:
         report.fail("MANIFEST.json file list differs from the tree: missing %s extra %s" % (sorted(actual - set(listed))[:5], sorted(set(listed) - actual)[:5]))
         return
     bad = [r for r in actual if hashlib.sha256((root / r).read_bytes()).hexdigest() != listed[r]["sha256"]]
-    (report.fail if bad else report.ok)("MANIFEST.json sha256 matches every file (%d files)" % len(actual) if not bad else "MANIFEST.json hash mismatch: %s" % bad[:5])
+    report.check(not bad, "MANIFEST.json sha256 matches every file (%d files)" % len(actual), "MANIFEST.json hash mismatch: %s" % bad[:5])
 
 
 def check_zip(root: Path, zip_path: Path, report: Report) -> None:
@@ -394,7 +415,7 @@ def check_zip(root: Path, zip_path: Path, report: Report) -> None:
             report.fail("zip entries differ from the bundle tree: only in zip %s, only in tree %s" % (sorted(set(names) - set(tree))[:5], sorted(set(tree) - set(names))[:5]))
             return
         bad = [n for n in names if z.read(n) != (root / n).read_bytes()]
-        (report.fail if bad else report.ok)("zip: every entry equals the bundle file (%d entries)" % len(names) if not bad else "zip content differs: %s" % bad[:5])
+        report.check(not bad, "zip: every entry equals the bundle file (%d entries)" % len(names), "zip content differs: %s" % bad[:5])
         if any(n.startswith("/") or ".." in n.split("/") for n in names):
             report.fail("zip: unsafe entry names")
 
@@ -409,7 +430,7 @@ def check_bundle(root: Path, zip_path: Path | None, report: Report) -> None:
     text_rels = [r for r in rels if r != "MANIFEST.json"]
     n = scan(root, text_rels, WORD_PATTERNS, report, "words")
     if n == 0:
-        report.ok("words: no disclosure-rule term and no old brand name in %d bundle files" % len(text_rels))
+        report.ok("words: no reserved term and no old brand name in %d bundle files" % len(text_rels))
     n = scan(root, text_rels, SECRET_PATTERNS, report, "secrets")
     if n == 0:
         report.ok("secrets: no key block, payment key, token or fixed password in %d bundle files" % len(text_rels))
@@ -424,7 +445,7 @@ def check_repo(report: Report) -> None:
             and Path(r).suffix.lower() not in BINARY_EXT and (ROOT / r).is_file()]
     n = scan(ROOT, rels, WORD_PATTERNS, report, "repo words")
     if n == 0:
-        report.ok("repo words: %d tracked files are free of the disclosure-rule terms and the old brand names" % len(rels))
+        report.ok("repo words: %d tracked files are free of the reserved terms and the old brand names" % len(rels))
 
 
 def main() -> int:

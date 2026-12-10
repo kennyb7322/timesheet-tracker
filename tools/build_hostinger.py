@@ -41,7 +41,7 @@ DEFAULT_ZIP = ROOT / "rideshareb-hostinger.zip"
 FALLBACK_EPOCH = 1767225600  # 2026-01-01T00:00:00Z, used for zip timestamps when git is unavailable
 
 API_EXCLUDE_DIRS = {"tests", "test", "data", "rb-data", "__pycache__", ".git"}
-API_EXCLUDE_NAMES = {"config.php", ".DS_Store", "Thumbs.db"}
+API_EXCLUDE_NAMES = {".DS_Store", "Thumbs.db"}      # plus the real configuration file api/config.php (NOT lib/config.php, which is a module)
 API_EXCLUDE_SUFFIXES = (".log", ".sqlite", ".sqlite3", ".db", ".sqlite-wal", ".sqlite-shm", ".bak", ".orig", ".rej", ".swp", ".key", ".pyc")
 SPA_EXCLUDE_SUFFIXES = (".map", ".DS_Store")
 
@@ -109,6 +109,8 @@ def _ignore_api(directory: str, names: list[str]) -> set[str]:
         if p.is_dir() and n in API_EXCLUDE_DIRS:
             skip.add(n)
         elif p.is_file() and (n in API_EXCLUDE_NAMES or n.endswith(API_EXCLUDE_SUFFIXES)):
+            skip.add(n)
+        elif n == "config.php" and Path(directory).resolve() == SERVER_API.resolve():
             skip.add(n)
         elif n.startswith(".") and n != ".htaccess":
             skip.add(n)

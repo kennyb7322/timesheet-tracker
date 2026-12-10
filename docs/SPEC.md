@@ -20,7 +20,7 @@ driver-to-driver relay, proof photo, public tracking link), `freight` (cargo van
 5. Minimum personal data, need-to-know sharing (a driver sees what the current job step needs, no more), deletion on request, secrets
    outside the web root and outside git.
 6. Only conventional logistics vocabulary in code, UI, docs and bundles: PIN handover, custody transfer,
-   proof-of-delivery photo, milestones, tracking link, relay hand-off. (Disclosure rule, section 7.5.)
+   proof-of-delivery photo, milestones, tracking link, relay hand-off. (Section 7.5.)
 7. Demo and real data never mix: demo visitors get isolated throwaway accounts; real users never see demo rides (section 6.2).
 8. No ride can be stuck forever: every state has an exit (expiry, re-queue, stale cancel, forced close), so deletion and quotas never deadlock (4.5).
 
@@ -40,11 +40,13 @@ server/
   tests/*.py                    stdlib unittest suites
 frontend/                       React 19 + Vite + vite-plugin-pwa (src/, public/, index.html, demo.html)
 tests/e2e/*.cjs                 Playwright (CommonJS) browser tests
-tools/ check_disclosure.py package.sh gen_icons.cjs
-Dockerfile  docker/apache-rb.conf  README.md  .gitignore  .dockerignore
+tools/ build_hostinger.py check_bundle.py assemble_dev.sh gen_icons.cjs
+Dockerfile  docker/{apache-rb.conf,php-rb.ini,entrypoint.sh}  railway.json  start.sh  README.md  .gitignore  .dockerignore
+server/htaccess.assets          assets/.htaccess (hashed assets are immutable)
+mobile/capacitor.config.json    store packaging base (docs/MOBILE_PACKAGING.md)
 ```
-The old `backend/`, `main.py`, `pyproject.toml`, `uv.lock`, `start.sh`, `railway.json` are deleted only in the
-Package phase.
+The old `backend/`, `main.py`, `pyproject.toml`, `uv.lock`, `.python-version` and `tasks/` were deleted in the Package phase;
+`start.sh`, `railway.json` and the Dockerfile were rewritten for PHP.
 
 ### 2.2 Ownership (each file has exactly one owner; do not edit files you do not own)
 
@@ -54,9 +56,9 @@ Package phase.
 | **BE2** (8102) backend rides | `lib/{rides,visibility,custody,ratings,payflow,stripe,track,expiry,demo_dispatch,demo_market,fuel,earnings}.php`, `lib/routes_{rides,custody,ratings,payflow,track,fuel,earnings}.php`, `server/tests/test_{rides,custody,relay,track,pay,stripe,fuel_earnings,demo_dispatch,demo_isolation,privacy,expiry,security_rides}.py`. BE2 starts after BE1 has committed the foundation modules (it needs 2.5) |
 | **FE1** (8111) frontend foundation + rider | `frontend/index.html`, `vite.config.js`, `package.json`, `src/{main.jsx,App.jsx,auth.jsx,icons.jsx,index.css,payments.js,theme.js,places.js,prefs.js,api/client.js}`, `src/components/**` (shared UI, auth, account, rider booking for all kinds, rider tracking, trips, wallet, receipt, rating sheets), seam stubs `src/driver/index.js`, `src/track/TrackPage.jsx`, `src/pwa/InstallPrompt.jsx` (one-line placeholders that FE2 replaces) |
 | **FE2** (8112) driver + public + PWA | `src/driver/**` (everything driver mode, including the heartbeat), `src/track/**` (public tracking page), `src/pwa/**` (install prompt, iOS sheet), `frontend/demo.html` + `src/demo/**`, `frontend/public/**` (manifest assets, icons, favicon), `tools/gen_icons.cjs`. FE2 may import any FE1 shared component but must not edit FE1 files |
-| **INT** (8121-8123) | `tests/e2e/**`, `tools/check_disclosure.py`, cross-cutting bug fixes after review (any file, with a note) |
+| **INT** (8121-8123) | `tests/e2e/**`, cross-cutting bug fixes after review (any file, with a note) |
 | **REV** (8131-8139) | read-only review; findings go back to the orchestrator |
-| **PKG** | `Dockerfile`, `docker/**`, `tools/package.sh`, `README.md`, `.dockerignore`, deletion of legacy Python files |
+| **PKG** | `Dockerfile`, `docker/**`, `tools/build_hostinger.py`, `tools/check_bundle.py`, `server/htaccess.*` (production rules), `mobile/**`, `README.md`, the documentation set, `.dockerignore`, deletion of legacy Python files |
 | **FINAL** (8141) | final verification only |
 
 Vite supports a second page: `vite.config.js` (FE1) adds `demo.html` to `build.rollupOptions.input` only when
@@ -676,8 +678,9 @@ it inserts the missing ones from rotating templates, rider = "Demo Sender", `syn
 ### 7.1 Transport and headers
 
 HTTPS is the host's job (Hostinger forces it; the app sets `Strict-Transport-Security` only when the request is HTTPS). Every API response: `Cache-Control: no-store`,
-`X-Content-Type-Options: nosniff`. The docroot `.htaccess` (9.4) adds for the SPA: `Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:;
-style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'`,
+`X-Content-Type-Options: nosniff`. The docroot `.htaccess` (9.4) adds for the SPA: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; frame-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'`
+(the two Google Fonts hosts are allowed but unused: the app loads no external fonts), `Strict-Transport-Security` on HTTPS requests,
 `Referrer-Policy: no-referrer` (tracking tokens live in the URL), `Permissions-Policy: geolocation=(self), camera=(self), microphone=()`, `X-Frame-Options: SAMEORIGIN`
 (demo.html frames the app on the same origin). No CORS headers anywhere, no cookies: bearer tokens in a header make CSRF a non-issue. The strict CSP is also the main XSS mitigation for the `localStorage` token; revocation (`logout-all`, `PUT /auth/password`) limits what a stolen token is worth.
 
@@ -708,11 +711,11 @@ stale rides closed by expiry (4.5); drivers' coordinates exist only while they a
 demo accounts and everything they created vanish after 24-48 h; ride history stays while the real account exists. The app stores no analytics, no third-party scripts, no external fonts, no map tiles, no cookies. Location is never sent unless the user taps "Use my location";
 it fills the pickup coordinates and is not stored apart from the ride.
 
-### 7.5 Disclosure rule and brand hygiene
+### 7.5 Reserved terms and brand hygiene
 
-The terms named in the product brief's disclosure rule must not appear anywhere in tracked files, UI strings, manifests, docs or bundles. They are not
-written out in this repository, including here. `tools/check_disclosure.py` (INT) holds them ROT13-encoded, decodes at run time, scans tracked files plus `frontend/dist` and `build/` (excluding itself and lock files),
-exits non-zero on any hit and also flags the old brand names (also ROT13-encoded). Use "payload" for token contents. Do not describe any proprietary mechanism; use only the vocabulary in section 1 item 6.
+The reserved terms held by `tools/check_bundle.py` must not appear anywhere in tracked files, UI strings, manifests, docs or bundles. They are not
+written out in this repository, including here. `tools/check_bundle.py` (PKG) holds them ROT13-encoded, decodes at run time, scans the bundle (`dist-hostinger/`) or, with `--repo`, the tracked files (excluding one internal file and lock files),
+exits non-zero on any hit and also flags the old brand names (also ROT13-encoded). Use "payload" for token contents. Describe behaviour only in the conventional vocabulary of section 1 item 6.
 Acceptable-use text for deliveries and freight: no cash, weapons, hazardous, illegal or oversized items.
 
 ### 7.6 Abuse controls at a glance
@@ -780,9 +783,9 @@ track, setOnline, myVehicles, addVehicle, deleteVehicle, earnings, fuelList, fue
 
 ### 8.6 PWA
 
-`vite-plugin-pwa` `generateSW`, `registerType:'autoUpdate'`, manifest: `name` "RideshareB", `short_name` "RideshareB", `description` = tagline, `start_url` "/", `scope` "/", `display` "standalone",
+`vite-plugin-pwa` `injectManifest` with the hand-written `src/sw.js`, `registerType:'autoUpdate'`, manifest: `name` "RideshareB", `short_name` "RideshareB", `description` = tagline, `start_url` "/", `scope` "/", `display` "standalone",
 `orientation` "portrait", `theme_color`/`background_color` `#0A0E14`, icons 192/512 PNG (any + maskable), `apple-touch-icon` 180 PNG, shortcuts "Book a ride" (`/?go=ride`) and "Send a delivery" (`/?go=deliver`).
-Workbox: precache the app shell, `navigateFallback:'/index.html'` with `navigateFallbackDenylist:[/^\/api\//, /demo\.html$/]`, no runtime caching of `/api` (network only). Offline: shell loads and shows "You are offline".
+`src/sw.js` (Workbox precaching and routing modules only): precache the app shell, clean outdated caches, activate new versions at once (`skipWaiting`), a navigation route to `/index.html` with a denylist of `[/^\/api\//, /demo\.html$/]`, no runtime caching of `/api` (network only). Offline: shell loads and shows "You are offline".
 
 ## 9. Build, run, deploy
 
@@ -805,13 +808,13 @@ public_html/<subdomain docroot>/   index.html assets/ sw.js manifest.webmanifest
 /home/<user>/rb-config.php         real config (Stripe secret etc.), outside every public_html
 ```
 On Hostinger a subdomain's docroot is usually `public_html/<sub>` **inside the main domain's `public_html`**, so anything placed in a sibling `public_html/rb-data` would be served by the parent site. The data dir therefore has no derived default on web SAPIs (2.4) and the
-app refuses to start with a path under `public_html`. `tools/package.sh` (PKG) builds the frontend, assembles the docroot tree under `build/public_html` and zips it to `build/rideshareb-deploy.zip`, excluding `config.php`, tests and dev files.
+app refuses to start with a path under `public_html`. `tools/build_hostinger.py` (PKG) builds the frontend, assembles the docroot tree in `dist-hostinger/` and zips it flat to `rideshareb-hostinger.zip`, excluding `api/config.php`, tests and dev files, with a `MANIFEST.json` of SHA-256 hashes, and runs `tools/check_bundle.py` (structure, reserved terms, secrets, `.htaccess` policy and a simulation of its rewrite rules).
 
 ### 9.3 Docker
 
-`Dockerfile`: stage 1 `node:22-alpine` builds `frontend/dist`; stage 2 `php:8.3-apache`: `a2enmod rewrite headers expires deflate`, copy `server/api` to `/var/www/html/api`, `dist` to `/var/www/html`,
-`server/htaccess.docroot` to `/var/www/html/.htaccess`, `docker/apache-rb.conf` (`AllowOverride All`), `mkdir -p /var/www/rb-data` owned by `www-data` mode 0700, `ENV RB_DATA_DIR=/var/www/rb-data RB_DEMO=1`, `VOLUME /var/www/rb-data`,
-`HEALTHCHECK` on `/api/health`. The official image ships `pdo_sqlite` and `curl`. (`/var/www/rb-data` is outside the docroot `/var/www/html`.)
+`Dockerfile`: stage 1 `node:22-bookworm-slim` builds `frontend/dist` (`npm ci`, with `frontend/.npmrc` setting `legacy-peer-deps`); stage 2 `php:8.3-apache`: `a2enmod rewrite headers deflate setenvif`, copy `server/api` to `/var/www/html/api`, `dist` to `/var/www/html`,
+`server/htaccess.docroot` to `/var/www/html/.htaccess` and `server/htaccess.assets` to `/var/www/html/assets/.htaccess`, `docker/apache-rb.conf` (`AllowOverride All`), `docker/php-rb.ini` (production PHP settings), Apache listening on `$PORT` (default 8080, for Railway), `mkdir -p /var/www/rb-data` owned by `www-data` mode 0700 (and fixed up at start by `docker/entrypoint.sh`, because mounted volumes arrive root-owned), `ENV RB_DATA_DIR=/var/www/rb-data RB_DEMO=1 RB_ALLOW_HTTP=1`, `VOLUME /var/www/rb-data`,
+`HEALTHCHECK` on `/api/health`. `railway.json` sets the Railway health check path to `/api/health`. The official image ships `pdo_sqlite` and `curl`. (`/var/www/rb-data` is outside the docroot `/var/www/html`.)
 
 ### 9.4 Docroot `.htaccess` requirements (`server/htaccess.docroot`)
 
@@ -820,6 +823,9 @@ app refuses to start with a path under `public_html`. `tools/package.sh` (PKG) b
 `<FilesMatch "^config.*\.php$">` with `Require all denied` as a second layer;
 `RewriteCond %{REQUEST_FILENAME} !-f` + `RewriteRule ^api/ api/index.php [L,QSA]`; SPA fallback for non-files to `index.html`; `<FilesMatch "^\.|\.(sqlite|key|log|bak)$">` denied; `api/lib/.htaccess` = `Require all denied`;
 `AddType application/manifest+json .webmanifest`; `Cache-Control: no-cache` for `index.html`, `sw.js`, `manifest.webmanifest`, and `public, max-age=31536000, immutable` for `/assets/`; the headers from 7.1; `mod_deflate` for text types.
+
+Production additions (as shipped): an HTTPS redirect (`301`; skipped behind a proxy that sends `X-Forwarded-Proto: https`, for `localhost`, for the `/api/health` probe, and when `RB_ALLOW_HTTP=1`), `SPA fallback` only for paths without a file extension (a missing `/assets/x.js` is a real `404`),
+`MANIFEST.json` denied, `.well-known/` reachable, HSTS on HTTPS requests, `assets/.htaccess` (from `server/htaccess.assets`) making `/assets/` `immutable`, and the CSP of 7.1. `tools/check_bundle.py` asserts every line and simulates the rewrite rules.
 
 ### 9.5 README requirements (PKG) and post-deploy checks
 
@@ -858,8 +864,8 @@ file per suite, waits for `/api/health`, tears the server down in `tearDownClass
 | T-E2E | Playwright at 360x800, 390x844, 1280x800: sign up, demo login, book a ride (now and scheduled, then `Demo: start this trip now`), **hourly hire with 2 stops and the hour stepper (quote line check against 5.8), extend and the hire clock**, **freight booking and cargo vehicle add**, book a delivery with relay, **Find a car pick and preference chips round trip**, **quick-pick distance vs typed estimate**, **"Use my location": geolocation granted fills the field only after a tap; denied shows the plain message; never requested on load**, watch the demo driver finish it, check PIN card, timeline, **proof photo viewer on a door delivery**, rate and tip, pay (demo label visible, no handle), receipt; driver flow in a second context: go online (heartbeat), accept, enter pickup PIN, offer hand-off, **a third context (second driver of the same pair) accepts the hand-off with the PIN**, deliver with photo, report a problem, fuel log, earnings; **scheduled ride lifecycle**; **config variant with handles and a fake Stripe server (demo off): handle deeplink plus "I paid", Stripe redirect and `?paid=` return surviving sign-in**; public track page; account delete (incl. the forced path); theme toggle persists; `demo.html` shows two logged-in frames in one pair and the Auth page links to it | INT | |
 | T-A11Y | script: every button/link/input >= 44x44 px at 360 px, labels present, **inputs use a computed font size >= 16 px**, focus ring visible, reduced-motion media query honoured, no horizontal scroll at 360 px, contrast spot checks both themes | INT | |
 | T-PWA | manifest fields and icons exist, service worker registers, offline shell loads, install prompt button appears on `beforeinstallprompt`, iOS sheet appears with an iOS user agent, `?go=ride|deliver`, `?track=` deep links, `?as=` token namespacing, **`demo.html` link present on the Auth page** | INT | |
-| T-DISC | `tools/check_disclosure.py` over tracked files and bundles: zero disclosure or old-brand hits | INT | |
-| T-DOCKER | static review of `Dockerfile`, `docker/apache-rb.conf`, `server/htaccess.docroot` against 9.3/9.4 (no Docker daemon assumed; includes the deny rules for `api/config*.php`, `api/lib`, stray PHP) and `bash -n tools/package.sh`; package tree check (`config.php` and `tests` absent, `.htaccess` present); README contains the 9.5 items | PKG | |
+| T-DISC | `python3 tools/check_bundle.py` (bundle) and `python3 tools/check_bundle.py --repo` (tracked files): zero reserved-term or old-brand hits | PKG | |
+| T-DOCKER | static review of `Dockerfile`, `docker/apache-rb.conf`, `server/htaccess.docroot` against 9.3/9.4 (no Docker daemon assumed; includes the deny rules for `api/config*.php`, `api/lib`, stray PHP) and `python3 tools/check_bundle.py` (package tree check, rewrite-rule simulation, `tests/run_bundle.sh`); package tree check (`config.php` and `tests` absent, `.htaccess` present); README contains the 9.5 items | PKG | |
 
 Release gate: T-LINT, T-SYS through T-DEMO (including T-PRIV and T-EXPIRY), T-E2E, T-A11Y, T-PWA and T-DISC all green, `git status` clean, servers killed.
 

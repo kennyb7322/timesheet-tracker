@@ -26,7 +26,7 @@ needs_build() {
   [ -n "${REBUILD:-}" ] && return 0
   [ -f frontend/dist/index.html ] || return 0
   # any source newer than the last build?
-  [ -n "$(find frontend/src frontend/public frontend/index.html frontend/demo.html frontend/vite.config.js frontend/package.json -newer frontend/dist/index.html -print -quit 2>/dev/null)" ]
+  [ -n "$(find frontend/src frontend/public frontend/index.html frontend/demo.html frontend/vite.config.js frontend/package.json -newer frontend/dist/index.html 2>/dev/null | head -n 1)" ]
 }
 
 if needs_build; then
